@@ -1,14 +1,25 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { BehaviourState, Organism, SimulationConfig, SimulationStats, SpeciesType, SurvivalStatus } from '../types/simulation';
+import {
+  BehaviourState,
+  BirthRecord,
+  LineageNode,
+  Organism,
+  SimulationConfig,
+  SimulationStats,
+  SpeciesType,
+  SurvivalStatus,
+} from '../types/simulation';
 import { SimulationController } from '../simulation/SimulationController';
 import { SimulationRuntimeState } from '../simulation/engine';
-import { Play, Pause, ZoomIn, ZoomOut, Plus, Zap, Crosshair, Maximize2 } from 'lucide-react';
+import { Play, Pause, ZoomIn, ZoomOut, Plus, Zap, Crosshair, Maximize2, Sparkles, GitBranch } from 'lucide-react';
 
 interface EcosystemViewProps {
   controller: SimulationController;
   config: SimulationConfig;
   setConfig: React.Dispatch<React.SetStateAction<SimulationConfig>>;
   stats: SimulationStats;
+  birthHistory: BirthRecord[];
+  lineageMap: Record<string, LineageNode>;
   onSpawnOrganism: (species?: SpeciesType) => void;
   onSpawnResource: () => void;
   selectedOrganism: Organism | null;
@@ -56,11 +67,20 @@ function getStateAccentColor(state: BehaviourState): string {
   }
 }
 
+function formatTraitDelta(val: number, base: number): string {
+  if (!base) return '0%';
+  const pct = Math.round(((val - base) / base) * 100);
+  if (pct > 0) return `+${pct}%`;
+  return `${pct}%`;
+}
+
 export const EcosystemView: React.FC<EcosystemViewProps> = ({
   controller,
   config,
   setConfig,
   stats,
+  birthHistory,
+  lineageMap,
   onSpawnOrganism,
   onSpawnResource,
   selectedOrganism,
@@ -75,6 +95,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
   const [showTrails, setShowTrails] = useState(true);
   const [showPerception, setShowPerception] = useState(false);
   const [showStateLabels, setShowStateLabels] = useState(true);
+  const [showLineage, setShowLineage] = useState(true);
   const [spawnSpecies, setSpawnSpecies] = useState<SpeciesType | 'random'>('random');
 
   const zoomRef = useRef(zoom);
@@ -82,6 +103,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
   const showTrailsRef = useRef(showTrails);
   const showPerceptionRef = useRef(showPerception);
   const showStateLabelsRef = useRef(showStateLabels);
+  const showLineageRef = useRef(showLineage);
   const configRef = useRef(config);
 
   zoomRef.current = zoom;
@@ -89,6 +111,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
   showTrailsRef.current = showTrails;
   showPerceptionRef.current = showPerception;
   showStateLabelsRef.current = showStateLabels;
+  showLineageRef.current = showLineage;
   configRef.current = config;
 
   const isPanningRef = useRef(false);
@@ -201,7 +224,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         ctx.stroke();
       }
 
-      // Resources (scaled subtly by remaining energy)
+      // Resources
       const resources = runtime.resources;
       const resourceLookup = new Map<string, { x: number; y: number }>();
       for (let i = 0; i < resources.length; i++) {
@@ -223,9 +246,48 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         ctx.fill();
       }
 
-      // Organisms
       const organisms = runtime.organisms;
       const selectedId = controller.getSelectedOrganismId();
+      const orgMap = new Map<string, Organism>();
+      for (let i = 0; i < organisms.length; i++) {
+        orgMap.set(organisms[i].id, organisms[i]);
+      }
+
+      // Family Lineage Lines when an organism is selected
+      if (selectedId && showLineageRef.current) {
+        const sel = orgMap.get(selectedId);
+        if (sel) {
+          // Lines to living parents (cyan dashed)
+          if (sel.parentIds) {
+            for (const pid of sel.parentIds) {
+              const parent = orgMap.get(pid);
+              if (parent) {
+                ctx.beginPath();
+                ctx.moveTo(parent.x, parent.y);
+                ctx.lineTo(sel.x, sel.y);
+                ctx.strokeStyle = 'rgba(6, 182, 212, 0.65)';
+                ctx.lineWidth = 2 / scale;
+                ctx.setLineDash([6, 4]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              }
+            }
+          }
+          // Lines to living offspring (emerald solid)
+          for (const cid of sel.offspringIds) {
+            const child = orgMap.get(cid);
+            if (child) {
+              ctx.beginPath();
+              ctx.moveTo(sel.x, sel.y);
+              ctx.lineTo(child.x, child.y);
+              ctx.strokeStyle = 'rgba(16, 185, 129, 0.75)';
+              ctx.lineWidth = 2 / scale;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
       const trailsOn = showTrailsRef.current;
       const perceptionOn = showPerceptionRef.current;
       const statesOn = showStateLabelsRef.current;
@@ -234,9 +296,9 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
       for (let i = 0; i < organisms.length; i++) {
         const org = organisms[i];
         const isSelected = selectedId === org.id;
+        const isNewborn = org.generation > 0 && org.age < 90;
         const stateColor = getStateAccentColor(org.state);
 
-        // Perception circle
         if (perceptionOn || isSelected) {
           ctx.beginPath();
           ctx.arc(org.x, org.y, org.genome.perception, 0, Math.PI * 2);
@@ -247,7 +309,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.setLineDash([]);
         }
 
-        // Sightline to target resource when seeking/consuming (for selected or when perception is on)
         if ((isSelected || perceptionOn) && org.targetResourceId && (org.state === 'SEEKING FOOD' || org.state === 'CONSUMING')) {
           const target = resourceLookup.get(org.targetResourceId);
           if (target) {
@@ -262,7 +323,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           }
         }
 
-        // Path trail
         if (trailsOn && org.pathHistory.length > 1) {
           ctx.beginPath();
           ctx.moveTo(org.pathHistory[0].x, org.pathHistory[0].y);
@@ -274,7 +334,16 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.stroke();
         }
 
-        // Subtle behavioural state ring indicator
+        // Distinct newborn pulse indicator
+        if (isNewborn) {
+          ctx.beginPath();
+          ctx.arc(org.x, org.y, org.genome.size * (1.8 + pulse * 0.8), 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+          ctx.lineWidth = 1.8 / scale;
+          ctx.stroke();
+        }
+
+        // Behavioural state ring indicator
         if (org.state === 'CONSUMING') {
           ctx.beginPath();
           ctx.arc(org.x, org.y, org.genome.size * (1.4 + pulse * 0.5), 0, Math.PI * 2);
@@ -303,13 +372,12 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.stroke();
         }
 
-        // Outer aura
         ctx.beginPath();
         ctx.arc(org.x, org.y, org.genome.size * 1.4, 0, Math.PI * 2);
         ctx.fillStyle = org.color + (isSelected ? '44' : org.state === 'RESTING' ? '12' : '1e');
         ctx.fill();
 
-        // Distinct species body rendering
+        // Species silhouette
         ctx.save();
         ctx.translate(org.x, org.y);
         ctx.rotate(org.direction);
@@ -317,7 +385,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
 
         const r = org.genome.size;
         if (org.species === 'Apex Carnivore') {
-          // Pointed delta predator silhouette
           ctx.beginPath();
           ctx.moveTo(r * 1.25, 0);
           ctx.lineTo(-r * 0.9, -r * 0.85);
@@ -326,7 +393,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.closePath();
           ctx.fill();
         } else if (org.species === 'Drifter Stalker') {
-          // Elongated diamond pod
           ctx.beginPath();
           ctx.moveTo(r * 1.2, 0);
           ctx.lineTo(0, -r * 0.8);
@@ -335,7 +401,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.closePath();
           ctx.fill();
         } else if (org.species === 'Omnivore Beta') {
-          // Rounded capsule with lateral stabilizer notches
           ctx.beginPath();
           ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
           ctx.fill();
@@ -348,7 +413,6 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.lineWidth = Math.max(1.5, r * 0.22);
           ctx.stroke();
         } else {
-          // Photovore Alpha: smooth circular cell
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.fill();
@@ -360,14 +424,13 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ctx.stroke();
         }
 
-        // Heading sensor eye
         ctx.beginPath();
         ctx.arc(r * 0.58, 0, Math.max(1.8, r * 0.23), 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.restore();
 
-        // Energy mini bar
+        // Energy bar
         const barWidth = org.genome.size * 2.2;
         const barHeight = 3;
         const barX = org.x - barWidth / 2;
@@ -377,12 +440,15 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         ctx.fillStyle = org.energy > 35 ? '#10b981' : '#ef4444';
         ctx.fillRect(barX, barY, barWidth * Math.min(1, Math.max(0, org.energy / org.maxEnergy)), barHeight);
 
-        // Subtle state badge when zoomed in or selected
-        if ((statesOn && zoomRef.current >= 1.35) || isSelected) {
+        // Generation & state tags
+        if (isSelected || isNewborn || (statesOn && zoomRef.current >= 1.3)) {
           ctx.font = `${Math.max(9, 10 / scale)}px "JetBrains Mono", monospace`;
           ctx.textAlign = 'center';
-          ctx.fillStyle = stateColor;
-          ctx.fillText(org.state, org.x, org.y - org.genome.size - 14);
+          ctx.fillStyle = isNewborn ? '#34d399' : stateColor;
+          const label = isNewborn
+            ? `G${org.generation} NEW`
+            : `G${org.generation} • ${org.state}`;
+          ctx.fillText(label, org.x, org.y - org.genome.size - 14);
         }
       }
     };
@@ -461,6 +527,10 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
     setPan({ x: 0, y: 0 });
   };
 
+  // Recent birth notifications (last 140 ticks)
+  const recentBirths = birthHistory.filter(b => stats.timeStep - b.tick <= 140).slice(0, 3);
+  const baseline = stats.baselineGeneticTraits;
+
   return (
     <div className="max-w-7xl mx-auto px-4 lg:px-8 py-6 space-y-4 animate-fadeIn">
       {/* Simulation Controls Toolbar */}
@@ -512,10 +582,10 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         </div>
 
         {/* View Toggles & Zoom */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowTrails(t => !t)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
               showTrails ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-[#090d16] border-[#1e293b] text-slate-400'
             }`}
           >
@@ -524,7 +594,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
 
           <button
             onClick={() => setShowPerception(p => !p)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
               showPerception ? 'bg-cyan-500/15 border-cyan-500/30 text-cyan-400' : 'bg-[#090d16] border-[#1e293b] text-slate-400'
             }`}
           >
@@ -533,11 +603,20 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
 
           <button
             onClick={() => setShowStateLabels(s => !s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
               showStateLabels ? 'bg-blue-500/15 border-blue-500/30 text-blue-400' : 'bg-[#090d16] border-[#1e293b] text-slate-400'
             }`}
           >
-            State Tags: {showStateLabels ? 'ON' : 'OFF'}
+            Tags: {showStateLabels ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            onClick={() => setShowLineage(l => !l)}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+              showLineage ? 'bg-purple-500/15 border-purple-500/30 text-purple-300' : 'bg-[#090d16] border-[#1e293b] text-slate-400'
+            }`}
+          >
+            Lineage: {showLineage ? 'ON' : 'OFF'}
           </button>
 
           <div className="flex items-center gap-1 bg-[#090d16] border border-[#1e293b] rounded-xl p-1">
@@ -572,12 +651,34 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         {/* Canvas Area */}
         <div
           ref={viewportRef}
-          className="lg:col-span-3 bg-[#0e1526] border border-[#1e293b] rounded-2xl overflow-hidden relative shadow-2xl h-[650px]"
+          className="lg:col-span-3 bg-[#0e1526] border border-[#1e293b] rounded-2xl overflow-hidden relative shadow-2xl h-[680px]"
         >
           <div className="absolute top-4 left-4 z-10 flex items-center gap-2 bg-[#090d16]/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-[#1e293b] text-xs font-mono text-slate-300 pointer-events-none">
             <span className={`w-2 h-2 rounded-full ${config.isRunning ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-            Sector: {config.width} × {config.height} px | FPS: {fps} | Pop: {stats.totalPopulation}/{config.maxPopulation}
+            Sector: {config.width}×{config.height} | FPS: {fps} | Pop: {stats.totalPopulation}/{config.maxPopulation} | Max Gen: #{stats.maxGeneration}
           </div>
+
+          {/* Live Birth Notifications Overlay */}
+          {recentBirths.length > 0 && (
+            <div className="absolute top-4 right-4 z-10 space-y-1.5 max-w-xs pointer-events-none">
+              {recentBirths.map(b => (
+                <div
+                  key={b.id}
+                  className="bg-[#090d16]/90 backdrop-blur-md border border-emerald-500/35 rounded-xl px-3 py-2 text-[11px] font-mono shadow-lg flex items-center gap-2"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-emerald-300 font-semibold truncate">
+                      Gen #{b.generation} Birth: {b.offspringName}
+                    </div>
+                    <div className="text-slate-400 text-[10px] truncate">
+                      {b.parentNames[0]} × {b.parentNames[1]}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           <canvas
             ref={canvasRef}
@@ -590,17 +691,20 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           />
 
           <div className="absolute bottom-4 right-4 z-10 bg-[#090d16]/90 backdrop-blur-md px-4 py-2 rounded-xl border border-[#1e293b] text-xs font-mono text-slate-400 flex items-center gap-4 pointer-events-none">
-            <div>Click organism to inspect • Drag to pan • Scroll to zoom</div>
+            <div>Click organism to inspect genetics & lineage • Drag to pan • Scroll to zoom</div>
           </div>
         </div>
 
         {/* Detailed Organism Inspector Panel */}
-        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-4 flex flex-col justify-between">
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-4 flex flex-col justify-between max-h-[680px] overflow-y-auto">
           {selectedOrganism ? (
             <div className="space-y-4 animate-fadeIn">
               <div className="flex items-start justify-between pb-3 border-b border-[#1e293b]">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                      GEN #{selectedOrganism.generation}
+                    </span>
                     <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${getStateBadgeStyle(selectedOrganism.state)}`}>
                       {selectedOrganism.state}
                     </span>
@@ -610,7 +714,9 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
                   </div>
                   <h3 className="text-lg font-bold text-white mt-1.5 truncate">{selectedOrganism.name}</h3>
                   <p className="text-xs text-slate-400 font-mono">{selectedOrganism.species}</p>
-                  <p className="text-[10px] text-slate-500 font-mono mt-0.5 break-all">ID: {selectedOrganism.id}</p>
+                  <p className="text-[10px] text-slate-500 font-mono mt-0.5 break-all">
+                    ID: {selectedOrganism.id} | {selectedOrganism.geneticId}
+                  </p>
                 </div>
                 <button
                   onClick={() => onSelectOrganism(null)}
@@ -629,7 +735,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
               </div>
 
               {/* Vitals */}
-              <div className="space-y-2.5 font-mono text-xs">
+              <div className="space-y-2 font-mono text-xs">
                 <div className="space-y-1">
                   <div className="flex justify-between text-slate-400">
                     <span>Current Energy:</span>
@@ -645,49 +751,166 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                    <div className="text-slate-500 text-[10px]">Age / Max</div>
-                    <div className="text-xs font-bold text-white mt-0.5">{selectedOrganism.age} / {selectedOrganism.maxAge}</div>
+                    <div className="text-slate-500 text-[10px]">Age / Maturity</div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      {selectedOrganism.age} / {selectedOrganism.maturityAge}t
+                    </div>
                   </div>
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                     <div className="text-slate-500 text-[10px]">Movement Speed</div>
                     <div className="text-xs font-bold text-white mt-0.5">{selectedOrganism.speed.toFixed(2)} u/t</div>
                   </div>
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                    <div className="text-slate-500 text-[10px]">Position (X, Y)</div>
-                    <div className="text-xs font-bold text-white mt-0.5">
-                      {Math.round(selectedOrganism.x)}, {Math.round(selectedOrganism.y)}
+                    <div className="text-slate-500 text-[10px]">Birth Info</div>
+                    <div className="text-[11px] font-bold text-white mt-0.5">
+                      Tick #{selectedOrganism.birthTick}
                     </div>
                   </div>
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                    <div className="text-slate-500 text-[10px]">Food Eaten</div>
-                    <div className="text-xs font-bold text-white mt-0.5">{selectedOrganism.foodEaten} nodes</div>
+                    <div className="text-slate-500 text-[10px]">Offspring</div>
+                    <div className="text-xs font-bold text-emerald-400 mt-0.5">{selectedOrganism.offspringCount}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Genetic Profile vs Gen 0 Baseline */}
+              <div className="space-y-2 pt-2 border-t border-[#1e293b]">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-mono font-bold text-emerald-400">GENETIC PROFILE</h4>
+                  <span className="text-[10px] font-mono text-slate-500">vs Gen 0</span>
+                </div>
+                <div className="space-y-1 font-mono text-[11px]">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Movement Speed:</span>
+                    <span>
+                      <span className="text-white">{selectedOrganism.geneticProfile.movementSpeed.toFixed(2)}</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.movementSpeed, baseline.movementSpeed)})</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Energy Efficiency:</span>
+                    <span>
+                      <span className="text-white">{selectedOrganism.geneticProfile.energyEfficiency.toFixed(2)}</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.energyEfficiency, baseline.energyEfficiency)})</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Detection Radius:</span>
+                    <span>
+                      <span className="text-white">{Math.round(selectedOrganism.geneticProfile.resourceDetectionRadius)}px</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.resourceDetectionRadius, baseline.resourceDetectionRadius)})</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Env Tolerance:</span>
+                    <span>
+                      <span className="text-white">{Math.round(selectedOrganism.geneticProfile.environmentalTolerance * 100)}%</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.environmentalTolerance, baseline.environmentalTolerance)})</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Lifespan Potential:</span>
+                    <span>
+                      <span className="text-white">{selectedOrganism.geneticProfile.lifespanPotential}t</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.lifespanPotential, baseline.lifespanPotential)})</span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Repro Tendency:</span>
+                    <span>
+                      <span className="text-white">{Math.round(selectedOrganism.geneticProfile.reproductionTendency * 100)}%</span>{' '}
+                      <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.reproductionTendency, baseline.reproductionTendency)})</span>
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Personality Characteristics */}
-              <div className="space-y-2 pt-2 border-t border-[#1e293b]">
-                <h4 className="text-xs font-mono font-bold text-cyan-400">PERSONALITY PROFILE</h4>
-                <div className="space-y-1.5 font-mono text-xs">
+              <div className="space-y-1.5 pt-2 border-t border-[#1e293b]">
+                <h4 className="text-xs font-mono font-bold text-cyan-400">PERSONALITY</h4>
+                <div className="space-y-1 font-mono text-[11px]">
                   <div className="flex justify-between text-slate-400">
-                    <span>Curiosity:</span>
-                    <span className="text-white">{Math.round(selectedOrganism.personality.curiosity * 100)}%</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Exploration Tendency:</span>
-                    <span className="text-white">{Math.round(selectedOrganism.personality.explorationTendency * 100)}%</span>
+                    <span>Curiosity / Exploration:</span>
+                    <span className="text-white">
+                      {Math.round(selectedOrganism.personality.curiosity * 100)}% / {Math.round(selectedOrganism.personality.explorationTendency * 100)}%
+                    </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Resource Preference:</span>
                     <span className="text-emerald-400">{selectedOrganism.personality.resourcePreference}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Movement Tendency:</span>
-                    <span className="text-white">{Math.round(selectedOrganism.personality.movementTendency * 100)}%</span>
+                    <span>Movement / Risk Tol.:</span>
+                    <span className="text-white">
+                      {Math.round(selectedOrganism.personality.movementTendency * 100)}% / {Math.round(selectedOrganism.personality.riskTolerance * 100)}%
+                    </span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Risk Tolerance:</span>
-                    <span className="text-white">{Math.round(selectedOrganism.personality.riskTolerance * 100)}%</span>
+                </div>
+              </div>
+
+              {/* Family Lineage */}
+              <div className="space-y-2 pt-2 border-t border-[#1e293b]">
+                <h4 className="text-xs font-mono font-bold text-purple-400 flex items-center gap-1.5">
+                  <GitBranch className="w-3.5 h-3.5" />
+                  FAMILY LINEAGE
+                </h4>
+                <div className="space-y-1.5 font-mono text-[11px]">
+                  <div>
+                    <span className="text-slate-500">Parents: </span>
+                    {selectedOrganism.parentIds ? (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {selectedOrganism.parentIds.map(pid => {
+                          const pNode = lineageMap[pid];
+                          const isAlive = pNode?.alive;
+                          return (
+                            <button
+                              key={pid}
+                              onClick={() => isAlive && onSelectOrganism(pid)}
+                              disabled={!isAlive}
+                              className={`px-2 py-0.5 rounded border text-[10px] ${
+                                isAlive
+                                  ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 cursor-pointer'
+                                  : 'bg-[#090d16] border-[#1e293b] text-slate-500 cursor-default'
+                              }`}
+                              title={pid}
+                            >
+                              {pNode ? `${pNode.name} (G${pNode.generation})` : pid} {!isAlive ? '†' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-slate-300">Gen 0 Founder (Origin)</span>
+                    )}
+                  </div>
+
+                  <div>
+                    <span className="text-slate-500">Offspring ({selectedOrganism.offspringCount}): </span>
+                    {selectedOrganism.offspringIds.length > 0 ? (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {selectedOrganism.offspringIds.slice(0, 6).map(cid => {
+                          const cNode = lineageMap[cid];
+                          const isAlive = cNode?.alive;
+                          return (
+                            <button
+                              key={cid}
+                              onClick={() => isAlive && onSelectOrganism(cid)}
+                              disabled={!isAlive}
+                              className={`px-2 py-0.5 rounded border text-[10px] ${
+                                isAlive
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer'
+                                  : 'bg-[#090d16] border-[#1e293b] text-slate-500 cursor-default'
+                              }`}
+                              title={cid}
+                            >
+                              {cNode ? `${cNode.name} (G${cNode.generation})` : cid} {!isAlive ? '†' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">None yet</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -700,7 +923,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
               <div className="space-y-1">
                 <h3 className="text-sm font-semibold text-white">No Specimen Selected</h3>
                 <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                  Click any organism in the live ecosystem canvas to inspect its ID, behavioural state, personality traits, activity, and survival status.
+                  Click any organism in the live ecosystem canvas to inspect its generation, genetic profile, parents, offspring, and family lineage.
                 </p>
               </div>
             </div>
@@ -713,12 +936,12 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
               <span className="text-white font-bold">{stats.totalPopulation} / {config.maxPopulation}</span>
             </div>
             <div className="flex justify-between text-slate-400">
-              <span>Available Resources:</span>
-              <span className="text-blue-400 font-bold">{stats.totalResources}</span>
+              <span>Total Births (Gen 1+):</span>
+              <span className="text-emerald-400 font-bold">{stats.totalBirths}</span>
             </div>
             <div className="flex justify-between text-slate-400">
               <span>Ecosystem Health:</span>
-              <span className="text-emerald-400 font-bold">{stats.ecosystemHealth}%</span>
+              <span className="text-cyan-400 font-bold">{stats.ecosystemHealth}%</span>
             </div>
           </div>
         </div>

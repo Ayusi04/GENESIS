@@ -113,11 +113,11 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     <div>
                       <h3 className="font-bold text-white group-hover:text-emerald-400 transition-colors">{org.name}</h3>
                       <p className="text-xs text-slate-400 font-mono">{org.species} • {org.state}</p>
-                      <p className="text-[10px] text-slate-500 font-mono">{org.id} • {org.survivalStatus}</p>
+                      <p className="text-[10px] text-slate-500 font-mono">{org.id} • {org.geneticId}</p>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-emerald-400">
-                    {org.personality.resourcePreference}
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-blue-300">
+                    Gen #{org.generation}
                   </span>
                 </div>
 

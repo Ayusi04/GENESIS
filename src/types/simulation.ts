@@ -6,6 +6,17 @@ export type SurvivalStatus = 'Thriving' | 'Stable' | 'Hungry' | 'Critical' | 'Ag
 
 export type ResourcePreference = 'Biomass' | 'Mineral' | 'Crystal' | 'Opportunist';
 
+export interface GeneticProfile {
+  movementSpeed: number;           // 0.55 to 2.40
+  energyEfficiency: number;        // 0.65 to 1.45
+  resourceDetectionRadius: number; // 75 to 290
+  explorationTendency: number;     // 0.05 to 0.98
+  curiosity: number;               // 0.05 to 0.98
+  environmentalTolerance: number;  // 0.10 to 1.00
+  lifespanPotential: number;       // 1200 to 3200 ticks
+  reproductionTendency: number;    // 0.15 to 0.95
+}
+
 export interface Genome {
   aggression: number;   // 0 to 1 (carnivore/forager tendency)
   speed: number;        // 0.5 to 2.5
@@ -38,8 +49,47 @@ export interface Obstacle {
   label: string;
 }
 
+export interface LineageNode {
+  id: string;
+  name: string;
+  species: SpeciesType;
+  generation: number;
+  parentIds: [string, string] | null;
+  offspringIds: string[];
+  birthTick: number;
+  birthTimestamp: string;
+  alive: boolean;
+}
+
+export interface BirthRecord {
+  id: string;
+  offspringId: string;
+  offspringName: string;
+  species: SpeciesType;
+  generation: number;
+  parentIds: [string, string];
+  parentNames: [string, string];
+  tick: number;
+  timestamp: string;
+  parentAverageTraits: {
+    movementSpeed: number;
+    energyEfficiency: number;
+    resourceDetectionRadius: number;
+    environmentalTolerance: number;
+    lifespanPotential: number;
+  };
+  offspringTraits: {
+    movementSpeed: number;
+    energyEfficiency: number;
+    resourceDetectionRadius: number;
+    environmentalTolerance: number;
+    lifespanPotential: number;
+  };
+}
+
 export interface Organism {
   id: string;
+  geneticId: string;
   name: string;
   species: SpeciesType;
   x: number;
@@ -54,17 +104,24 @@ export interface Organism {
   health: number;       // 0 to 100
   age: number;          // ticks
   maxAge: number;       // lifespan limit in ticks
-  generation: number;
+  maturityAge: number;  // minimum age before reproduction
+  reproductionCooldown: number; // ticks remaining before next reproduction
+  generation: number;   // 0 for initial population
   parentId?: string;
+  parentIds: [string, string] | null;
+  offspringIds: string[];
+  birthTick: number;
+  birthTimestamp: string;
   color: string;
   genome: Genome;
+  geneticProfile: GeneticProfile;
   traits: OrganismTraits;
   personality: PersonalityTraits;
   state: BehaviourState;
-  stateTicks: number;         // ticks spent in current state (prevents frame-by-frame flickering)
+  stateTicks: number;         // ticks spent in current state
   currentActivity: string;    // live description of current autonomous action
   survivalStatus: SurvivalStatus;
-  targetResourceId?: string;  // currently targeted/consumed resource id
+  targetResourceId?: string;
   offspringCount: number;
   killsCount: number;
   foodEaten: number;
@@ -87,13 +144,14 @@ export interface SimulationConfig {
   initialResources: number;
   maxPopulation: number;
   maxResources: number;
-  resourceSpawnRate: number; // resources spawned per 100 ticks
+  resourceSpawnRate: number;       // resources spawned per 100 ticks
+  reproductionProbability: number; // 0.05 to 1.0
   mutationRate: number;
-  temperature: number;       // 10 to 45 C
-  toxicity: number;          // 0 to 100 %
-  gravity: number;           // 0 to 2 (affects drift & metabolic cost)
+  temperature: number;             // 10 to 45 C
+  toxicity: number;                // 0 to 100 %
+  gravity: number;                 // 0 to 2
   dayNightCycle: boolean;
-  speed: number;             // 1, 2, 5, 10
+  speed: number;                   // 1, 2, 5, 10
   isRunning: boolean;
 }
 
@@ -101,7 +159,13 @@ export interface SimulationStats {
   timeStep: number;
   totalPopulation: number;
   totalCreated: number;
+  totalBirths: number;
   totalLost: number;
+  reproductionRate: number; // births per 100 ticks
+  maxGeneration: number;
+  generationBreakdown: Record<number, number>;
+  averageGeneticTraits: GeneticProfile;
+  baselineGeneticTraits: GeneticProfile;
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;
@@ -113,6 +177,7 @@ export interface SimulationStats {
     population: number;
     resources: number;
     health: number;
+    births: number;
     species: Record<SpeciesType, number>;
   }[];
 }

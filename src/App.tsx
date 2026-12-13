@@ -105,6 +105,8 @@ export default function App() {
             config={config}
             setConfig={setConfig}
             stats={snapshot.stats}
+            birthHistory={snapshot.birthHistory}
+            lineageMap={snapshot.lineageMap}
             onSpawnOrganism={handleSpawnOrganism}
             onSpawnResource={handleSpawnResource}
             selectedOrganism={snapshot.selectedOrganism}
@@ -133,7 +135,10 @@ export default function App() {
         )}
 
         {activeTab === 'analytics' && (
-          <AnalyticsView stats={snapshot.stats} />
+          <AnalyticsView
+            stats={snapshot.stats}
+            birthHistory={snapshot.birthHistory}
+          />
         )}
       </main>
     </div>

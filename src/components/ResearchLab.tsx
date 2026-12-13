@@ -197,17 +197,17 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
             {/* Mutation Rate */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
-                <span>Evolutionary Mutation Rate:</span>
-                <span className="text-cyan-400 font-bold">{Math.round(config.mutationRate * 100)}%</span>
+                <span>Reproduction Probability:</span>
+                <span className="text-emerald-400 font-bold">{Math.round(config.reproductionProbability * 100)}%</span>
               </div>
               <input
                 type="range"
-                min="0.01"
-                max="0.25"
-                step="0.01"
-                value={config.mutationRate}
-                onChange={(e) => setConfig(c => ({ ...c, mutationRate: Number(e.target.value) }))}
-                className="w-full accent-cyan-500 bg-slate-800 rounded-lg h-2"
+                min="0.05"
+                max="1.0"
+                step="0.05"
+                value={config.reproductionProbability}
+                onChange={(e) => setConfig(c => ({ ...c, reproductionProbability: Number(e.target.value) }))}
+                className="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2"
               />
             </div>
           </div>

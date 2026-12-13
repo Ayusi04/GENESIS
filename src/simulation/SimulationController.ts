@@ -1,6 +1,7 @@
 import {
+  BirthRecord,
+  LineageNode,
   Organism,
-  Resource,
   SimulationConfig,
   SimulationLog,
   SimulationStats,
@@ -18,6 +19,8 @@ import {
 export interface SimulationUISnapshot {
   stats: SimulationStats;
   logs: SimulationLog[];
+  birthHistory: BirthRecord[];
+  lineageMap: Record<string, LineageNode>;
   organisms: Organism[];
   selectedOrganism: Organism | null;
   fps: number;
@@ -37,9 +40,12 @@ export function loadSavedConfig(): SimulationConfig {
       return {
         ...defaults,
         ...parsed,
-        // Ensure valid numeric ranges
         maxPopulation: typeof parsed.maxPopulation === 'number' ? parsed.maxPopulation : defaults.maxPopulation,
         maxResources: typeof parsed.maxResources === 'number' ? parsed.maxResources : defaults.maxResources,
+        reproductionProbability:
+          typeof parsed.reproductionProbability === 'number'
+            ? parsed.reproductionProbability
+            : defaults.reproductionProbability,
       };
     }
   } catch {
@@ -64,8 +70,8 @@ export class SimulationController {
   private fpsLastTime = 0;
   private currentFps = 60;
 
-  private readonly BASE_TICK_MS = 1000 / 30; // 30 simulation ticks/sec at 1x speed
-  private readonly UI_SYNC_INTERVAL_MS = 150; // ~6.6 Hz React state sync to avoid unnecessary re-renders
+  private readonly BASE_TICK_MS = 1000 / 30;
+  private readonly UI_SYNC_INTERVAL_MS = 150;
 
   constructor(initialConfig?: SimulationConfig) {
     this.config = initialConfig ?? loadSavedConfig();
@@ -82,7 +88,6 @@ export class SimulationController {
       const elapsed = Math.min(100, Math.max(0, now - this.lastTimestamp));
       this.lastTimestamp = now;
 
-      // Measure actual FPS
       this.fpsFrames += 1;
       if (now - this.fpsLastTime >= 1000) {
         this.currentFps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastTime));
@@ -94,7 +99,6 @@ export class SimulationController {
         const tickDuration = this.BASE_TICK_MS / Math.max(1, this.config.speed);
         this.tickAccumulator += elapsed;
 
-        // Cap steps per frame to avoid spiral of death at 10x speed or slow tabs
         let steps = 0;
         const maxStepsPerFrame = Math.min(12, Math.max(2, this.config.speed * 2));
         while (this.tickAccumulator >= tickDuration && steps < maxStepsPerFrame) {
@@ -107,10 +111,8 @@ export class SimulationController {
         }
       }
 
-      // Render canvas subscribers every animation frame (zero React re-renders)
       this.frameListeners.forEach(listener => listener(this.runtime, this.currentFps));
 
-      // Sync React UI on a throttled cadence when running
       if (this.config.isRunning && now - this.lastUiSyncTime >= this.UI_SYNC_INTERVAL_MS) {
         this.lastUiSyncTime = now;
         this.emitUISnapshot();
@@ -177,6 +179,7 @@ export class SimulationController {
         initialOrganisms: 65,
         initialResources: 120,
         resourceSpawnRate: 85,
+        reproductionProbability: 0.5,
         maxPopulation: 240,
       };
     } else if (presetName === 'predator') {
@@ -188,6 +191,7 @@ export class SimulationController {
         initialOrganisms: 70,
         initialResources: 95,
         resourceSpawnRate: 65,
+        reproductionProbability: 0.4,
         maxPopulation: 220,
       };
     } else if (presetName === 'harsh') {
@@ -199,6 +203,7 @@ export class SimulationController {
         initialOrganisms: 45,
         initialResources: 45,
         resourceSpawnRate: 35,
+        reproductionProbability: 0.25,
         maxPopulation: 180,
       };
     }
@@ -219,14 +224,28 @@ export class SimulationController {
       this.config.width,
       this.config.height,
       chosenSpecies,
-      1,
+      0,
       undefined,
       x,
       y,
       this.config.mutationRate,
-      this.runtime.obstacles
+      this.runtime.obstacles,
+      undefined,
+      null,
+      this.runtime.stats.timeStep
     );
     this.runtime.organisms.push(newOrg);
+    this.runtime.lineageMap.set(newOrg.id, {
+      id: newOrg.id,
+      name: newOrg.name,
+      species: newOrg.species,
+      generation: 0,
+      parentIds: null,
+      offspringIds: [],
+      birthTick: newOrg.birthTick,
+      birthTimestamp: newOrg.birthTimestamp,
+      alive: true,
+    });
     this.runtime.stats.totalCreated += 1;
     this.recomputeStatsSnapshot();
     this.runtime.logs.unshift({
@@ -234,7 +253,7 @@ export class SimulationController {
       timestamp: new Date().toLocaleTimeString(),
       timeStep: this.runtime.stats.timeStep,
       type: 'birth',
-      message: `Manually introduced ${newOrg.name} (${newOrg.species}) into ecosystem.`,
+      message: `Manually introduced ${newOrg.name} (${newOrg.species}, Gen #0) into ecosystem.`,
     });
     if (this.runtime.logs.length > 100) this.runtime.logs.length = 100;
 
@@ -281,21 +300,37 @@ export class SimulationController {
       ? this.runtime.organisms.find(o => o.id === this.selectedOrganismId) ?? null
       : null;
 
+    const lineageObj: Record<string, LineageNode> = {};
+    this.runtime.lineageMap.forEach((val, key) => {
+      lineageObj[key] = { ...val, offspringIds: [...val.offspringIds] };
+    });
+
     return {
       stats: {
         ...this.runtime.stats,
         speciesBreakdown: { ...this.runtime.stats.speciesBreakdown },
+        generationBreakdown: { ...this.runtime.stats.generationBreakdown },
+        averageGeneticTraits: { ...this.runtime.stats.averageGeneticTraits },
+        baselineGeneticTraits: { ...this.runtime.stats.baselineGeneticTraits },
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],
-      // Shallow clone organisms array + items for safe React inspection without mutating live refs in JSX
-      organisms: this.runtime.organisms.map(o => ({ ...o, personality: { ...o.personality } })),
+      birthHistory: [...this.runtime.birthHistory],
+      lineageMap: lineageObj,
+      organisms: this.runtime.organisms.map(o => ({
+        ...o,
+        personality: { ...o.personality },
+        geneticProfile: { ...o.geneticProfile },
+        offspringIds: [...o.offspringIds],
+      })),
       selectedOrganism: selectedRaw
         ? {
             ...selectedRaw,
             genome: { ...selectedRaw.genome },
             traits: { ...selectedRaw.traits },
             personality: { ...selectedRaw.personality },
+            geneticProfile: { ...selectedRaw.geneticProfile },
+            offspringIds: [...selectedRaw.offspringIds],
           }
         : null,
       fps: this.currentFps,
@@ -332,16 +367,22 @@ export class SimulationController {
       'Apex Carnivore': 0,
       'Drifter Stalker': 0,
     };
+    const genBreakdown: Record<number, number> = {};
     let eSum = 0;
     let aSum = 0;
+    let maxGen = 0;
     for (let i = 0; i < organisms.length; i++) {
       const o = organisms[i];
       breakdown[o.species] += 1;
+      genBreakdown[o.generation] = (genBreakdown[o.generation] || 0) + 1;
+      if (o.generation > maxGen) maxGen = o.generation;
       eSum += o.energy;
       aSum += o.age;
     }
     this.runtime.stats.totalPopulation = organisms.length;
     this.runtime.stats.speciesBreakdown = breakdown;
+    this.runtime.stats.generationBreakdown = genBreakdown;
+    this.runtime.stats.maxGeneration = maxGen;
     this.runtime.stats.averageEnergy = organisms.length > 0 ? Math.round(eSum / organisms.length) : 0;
     this.runtime.stats.averageAge = organisms.length > 0 ? Math.round(aSum / organisms.length) : 0;
     this.runtime.stats.totalResources = this.runtime.resources.length;
