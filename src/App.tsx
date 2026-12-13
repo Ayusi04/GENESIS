@@ -106,6 +106,7 @@ export default function App() {
             setConfig={setConfig}
             stats={snapshot.stats}
             birthHistory={snapshot.birthHistory}
+            mutationHistory={snapshot.mutationHistory}
             lineageMap={snapshot.lineageMap}
             onSpawnOrganism={handleSpawnOrganism}
             onSpawnResource={handleSpawnResource}
@@ -138,6 +139,8 @@ export default function App() {
           <AnalyticsView
             stats={snapshot.stats}
             birthHistory={snapshot.birthHistory}
+            mutationHistory={snapshot.mutationHistory}
+            organisms={snapshot.organisms}
           />
         )}
       </main>

@@ -1,6 +1,7 @@
 import React from 'react';
-import { SimulationConfig } from '../types/simulation';
-import { Settings, Thermometer, ShieldAlert, Zap, Cpu, Sparkles, RefreshCw, Layers } from 'lucide-react';
+import { MutationMode, SimulationConfig } from '../types/simulation';
+import { Settings, Thermometer, Cpu, Sparkles, RefreshCw, Dna, Shuffle } from 'lucide-react';
+import { getModePresetValues } from '../simulation/mutation';
 
 interface ResearchLabProps {
   config: SimulationConfig;
@@ -15,9 +16,23 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
   onReset,
   onLoadPreset
 }) => {
+  const handleModeChange = (mode: MutationMode) => {
+    const preset = getModePresetValues(mode);
+    setConfig(c => ({
+      ...c,
+      mutationMode: mode,
+      mutationProbability: preset.probability,
+      mutationStrength: preset.strength,
+    }));
+  };
+
+  const handleRandomizeSeed = () => {
+    const seed = `GEN-${Math.floor(1000 + Math.random() * 9000)}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
+    setConfig(c => ({ ...c, randomSeed: seed }));
+  };
+
   return (
     <div className="max-w-5xl mx-auto px-4 lg:px-8 py-8 space-y-8 animate-fadeIn">
-      
       {/* Header */}
       <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
@@ -27,7 +42,7 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
           </div>
           <h1 className="text-2xl font-bold text-white">Simulation Research Lab</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Fine-tune environmental parameters, evolutionary mutation rates, and resource regeneration laws.
+            Configure environmental conditions, population limits, reproduction probability, and controlled genetic mutations.
           </p>
         </div>
 
@@ -41,7 +56,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
         {/* Environmental Parameters */}
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-6">
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -50,7 +64,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
           </h2>
 
           <div className="space-y-5 font-mono text-xs">
-            {/* Temperature */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Ambient Temperature:</span>
@@ -72,7 +85,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               </div>
             </div>
 
-            {/* Toxicity */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Environmental Toxicity:</span>
@@ -94,7 +106,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               </div>
             </div>
 
-            {/* Gravity */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Gravitational Drift:</span>
@@ -126,7 +137,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
           </h2>
 
           <div className="space-y-5 font-mono text-xs">
-            {/* Initial Organisms */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Initial Organism Count:</span>
@@ -143,7 +153,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               />
             </div>
 
-            {/* Population Limit */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Population Limit (Cap):</span>
@@ -160,7 +169,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               />
             </div>
 
-            {/* Initial Resources */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Initial Resource Nodes:</span>
@@ -177,7 +185,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               />
             </div>
 
-            {/* Resource Spawn Rate */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Resource Regeneration Rate:</span>
@@ -194,7 +201,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               />
             </div>
 
-            {/* Mutation Rate */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Reproduction Probability:</span>
@@ -212,7 +218,117 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
             </div>
           </div>
         </div>
+      </div>
 
+      {/* Phase 5 Mutation Configuration Panel */}
+      <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Dna className="w-4 h-4 text-purple-400" />
+              Genetic Mutation Engine Configuration
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Control independent trait mutation probabilities, neutral variation strength, and reproducible experiment seeds.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg text-xs font-mono bg-purple-500/10 border border-purple-500/30 text-purple-300 self-start">
+            Mode: {config.mutationMode.toUpperCase()}
+          </span>
+        </div>
+
+        {/* Mutation Mode Selector */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
+          {(
+            [
+              { id: 'none', label: 'No Mutation', desc: 'Pure parental inheritance (0%)' },
+              { id: 'minor', label: 'Minor Mutation', desc: 'Low rate, subtle trait drift' },
+              { id: 'moderate', label: 'Moderate Mutation', desc: 'Balanced genetic variation' },
+              { id: 'high', label: 'High Mutation', desc: 'Frequent, wide trait shifts' },
+            ] as { id: MutationMode; label: string; desc: string }[]
+          ).map(mode => (
+            <button
+              key={mode.id}
+              onClick={() => handleModeChange(mode.id)}
+              className={`p-3 rounded-xl border text-left transition-all ${
+                config.mutationMode === mode.id
+                  ? 'bg-purple-500/15 border-purple-500/50 text-white'
+                  : 'bg-[#090d16] border-[#1e293b] text-slate-400 hover:border-slate-600'
+              }`}
+            >
+              <div className="font-semibold text-xs">{mode.label}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">{mode.desc}</div>
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 font-mono text-xs pt-2">
+          {/* Mutation Probability */}
+          <div className="space-y-2">
+            <div className="flex justify-between text-slate-300">
+              <span>Per-Trait Probability:</span>
+              <span className="text-purple-400 font-bold">
+                {config.mutationMode === 'none' ? '0%' : `${Math.round(config.mutationProbability * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.02"
+              disabled={config.mutationMode === 'none'}
+              value={config.mutationMode === 'none' ? 0 : config.mutationProbability}
+              onChange={(e) => setConfig(c => ({ ...c, mutationProbability: Number(e.target.value) }))}
+              className="w-full accent-purple-500 bg-slate-800 rounded-lg h-2 disabled:opacity-40"
+            />
+            <div className="text-[10px] text-slate-500">Evaluated independently per genetic trait</div>
+          </div>
+
+          {/* Mutation Strength */}
+          <div className="space-y-2">
+            <div className="flex justify-between text-slate-300">
+              <span>Mutation Strength:</span>
+              <span className="text-cyan-400 font-bold">
+                {config.mutationMode === 'none' ? '0%' : `${Math.round(config.mutationStrength * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0.02"
+              max="0.50"
+              step="0.02"
+              disabled={config.mutationMode === 'none'}
+              value={config.mutationMode === 'none' ? 0.02 : config.mutationStrength}
+              onChange={(e) => setConfig(c => ({ ...c, mutationStrength: Number(e.target.value) }))}
+              className="w-full accent-cyan-500 bg-slate-800 rounded-lg h-2 disabled:opacity-40"
+            />
+            <div className="text-[10px] text-slate-500">Neutral symmetric span variance</div>
+          </div>
+
+          {/* Random Seed */}
+          <div className="space-y-2">
+            <div className="flex justify-between text-slate-300">
+              <span>Experiment Seed (Optional):</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={config.randomSeed}
+                onChange={(e) => setConfig(c => ({ ...c, randomSeed: e.target.value }))}
+                placeholder="Unseeded (random)"
+                className="flex-1 bg-[#090d16] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                onClick={handleRandomizeSeed}
+                className="p-2 rounded-xl bg-[#090d16] border border-[#1e293b] text-slate-300 hover:text-emerald-400 hover:border-emerald-500/40 transition-all"
+                title="Generate Random Seed"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[10px] text-slate-500">Click Apply & Restart to run with seed</div>
+          </div>
+        </div>
       </div>
 
       {/* Preset Scenarios Quick Access */}
@@ -248,7 +364,6 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
           </button>
         </div>
       </div>
-
     </div>
   );
 };

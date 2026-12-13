@@ -1,6 +1,7 @@
 import {
   BirthRecord,
   LineageNode,
+  MutationEvent,
   Organism,
   SimulationConfig,
   SimulationLog,
@@ -20,6 +21,7 @@ export interface SimulationUISnapshot {
   stats: SimulationStats;
   logs: SimulationLog[];
   birthHistory: BirthRecord[];
+  mutationHistory: MutationEvent[];
   lineageMap: Record<string, LineageNode>;
   organisms: Organism[];
   selectedOrganism: Organism | null;
@@ -46,6 +48,16 @@ export function loadSavedConfig(): SimulationConfig {
           typeof parsed.reproductionProbability === 'number'
             ? parsed.reproductionProbability
             : defaults.reproductionProbability,
+        mutationProbability:
+          typeof parsed.mutationProbability === 'number'
+            ? parsed.mutationProbability
+            : defaults.mutationProbability,
+        mutationStrength:
+          typeof parsed.mutationStrength === 'number'
+            ? parsed.mutationStrength
+            : defaults.mutationStrength,
+        mutationMode: parsed.mutationMode ?? defaults.mutationMode,
+        randomSeed: typeof parsed.randomSeed === 'string' ? parsed.randomSeed : defaults.randomSeed,
       };
     }
   } catch {
@@ -310,17 +322,22 @@ export class SimulationController {
         ...this.runtime.stats,
         speciesBreakdown: { ...this.runtime.stats.speciesBreakdown },
         generationBreakdown: { ...this.runtime.stats.generationBreakdown },
+        mutationsByTrait: { ...this.runtime.stats.mutationsByTrait },
+        mutationsPerGeneration: { ...this.runtime.stats.mutationsPerGeneration },
         averageGeneticTraits: { ...this.runtime.stats.averageGeneticTraits },
         baselineGeneticTraits: { ...this.runtime.stats.baselineGeneticTraits },
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],
       birthHistory: [...this.runtime.birthHistory],
+      mutationHistory: [...this.runtime.mutationHistory],
       lineageMap: lineageObj,
       organisms: this.runtime.organisms.map(o => ({
         ...o,
         personality: { ...o.personality },
         geneticProfile: { ...o.geneticProfile },
+        inheritedProfile: { ...o.inheritedProfile },
+        mutatedTraits: [...o.mutatedTraits],
         offspringIds: [...o.offspringIds],
       })),
       selectedOrganism: selectedRaw
@@ -330,6 +347,8 @@ export class SimulationController {
             traits: { ...selectedRaw.traits },
             personality: { ...selectedRaw.personality },
             geneticProfile: { ...selectedRaw.geneticProfile },
+            inheritedProfile: { ...selectedRaw.inheritedProfile },
+            mutatedTraits: [...selectedRaw.mutatedTraits],
             offspringIds: [...selectedRaw.offspringIds],
           }
         : null,

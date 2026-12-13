@@ -6,6 +6,18 @@ export type SurvivalStatus = 'Thriving' | 'Stable' | 'Hungry' | 'Critical' | 'Ag
 
 export type ResourcePreference = 'Biomass' | 'Mineral' | 'Crystal' | 'Opportunist';
 
+export type MutationMode = 'none' | 'minor' | 'moderate' | 'high';
+
+export type GeneticTraitKey =
+  | 'movementSpeed'
+  | 'energyEfficiency'
+  | 'resourceDetectionRadius'
+  | 'explorationTendency'
+  | 'curiosity'
+  | 'environmentalTolerance'
+  | 'lifespanPotential'
+  | 'reproductionTendency';
+
 export interface GeneticProfile {
   movementSpeed: number;           // 0.55 to 2.40
   energyEfficiency: number;        // 0.65 to 1.45
@@ -61,6 +73,25 @@ export interface LineageNode {
   alive: boolean;
 }
 
+export interface MutationEvent {
+  id: string;
+  organismId: string;
+  organismName: string;
+  species: SpeciesType;
+  generation: number;
+  parentIds: [string, string];
+  parentNames: [string, string];
+  trait: GeneticTraitKey;
+  traitLabel: string;
+  previousValue: number;
+  newValue: number;
+  magnitude: number;      // absolute numerical difference |new - prev|
+  percentChange: number;  // signed percentage change relative to previousValue
+  normalizedMagnitude: number; // magnitude as % of trait range (0-100)
+  tick: number;
+  timestamp: string;
+}
+
 export interface BirthRecord {
   id: string;
   offspringId: string;
@@ -71,14 +102,13 @@ export interface BirthRecord {
   parentNames: [string, string];
   tick: number;
   timestamp: string;
+  parentATraits: GeneticProfile;
+  parentBTraits: GeneticProfile;
+  inheritedTraits: GeneticProfile;
+  offspringTraits: GeneticProfile;
+  mutatedTraits: GeneticTraitKey[];
+  mutationCount: number;
   parentAverageTraits: {
-    movementSpeed: number;
-    energyEfficiency: number;
-    resourceDetectionRadius: number;
-    environmentalTolerance: number;
-    lifespanPotential: number;
-  };
-  offspringTraits: {
     movementSpeed: number;
     energyEfficiency: number;
     resourceDetectionRadius: number;
@@ -115,6 +145,9 @@ export interface Organism {
   color: string;
   genome: Genome;
   geneticProfile: GeneticProfile;
+  inheritedProfile: GeneticProfile; // pre-mutation inherited values for comparison
+  mutatedTraits: GeneticTraitKey[];
+  mutationCount: number;
   traits: OrganismTraits;
   personality: PersonalityTraits;
   state: BehaviourState;
@@ -146,7 +179,11 @@ export interface SimulationConfig {
   maxResources: number;
   resourceSpawnRate: number;       // resources spawned per 100 ticks
   reproductionProbability: number; // 0.05 to 1.0
-  mutationRate: number;
+  mutationRate: number;            // legacy/per-trait mutation probability (0 to 1)
+  mutationProbability: number;     // 0 to 1 per-trait mutation probability
+  mutationStrength: number;        // 0.02 to 0.50 fraction of trait span
+  mutationMode: MutationMode;      // 'none' | 'minor' | 'moderate' | 'high'
+  randomSeed: string;              // optional seed for reproducible experiments
   temperature: number;             // 10 to 45 C
   toxicity: number;                // 0 to 100 %
   gravity: number;                 // 0 to 2
@@ -164,6 +201,12 @@ export interface SimulationStats {
   reproductionRate: number; // births per 100 ticks
   maxGeneration: number;
   generationBreakdown: Record<number, number>;
+  totalMutations: number;
+  mutationFrequency: number; // avg mutations per birth
+  averageMutationMagnitude: number; // avg % of trait span
+  mutationsByTrait: Record<GeneticTraitKey, number>;
+  mutationsPerGeneration: Record<number, number>;
+  geneticDiversityIndex: number; // 0 to 100 independent of survival
   averageGeneticTraits: GeneticProfile;
   baselineGeneticTraits: GeneticProfile;
   speciesBreakdown: Record<SpeciesType, number>;
@@ -178,6 +221,8 @@ export interface SimulationStats {
     resources: number;
     health: number;
     births: number;
+    mutations: number;
+    diversity: number;
     species: Record<SpeciesType, number>;
   }[];
 }

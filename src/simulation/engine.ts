@@ -1,8 +1,10 @@
 import {
   BirthRecord,
   GeneticProfile,
+  GeneticTraitKey,
   Genome,
   LineageNode,
+  MutationEvent,
   Obstacle,
   Organism,
   OrganismTraits,
@@ -28,6 +30,13 @@ import {
   decideOrganismBehaviour,
   evaluateEnvironment,
 } from './intelligence';
+import {
+  applyGeneticMutations,
+  computeGeneticDiversityIndex,
+  createEmptyTraitMutationMap,
+  createSeededRng,
+  resetMutationCounter,
+} from './mutation';
 
 const NAMES = [
   'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa',
@@ -37,14 +46,15 @@ const NAMES = [
 
 let uidCounter = 0;
 
-function generateUniqueId(prefix: string): string {
+function generateUniqueId(prefix: string, rng: () => number = Math.random): string {
   uidCounter += 1;
-  return `${prefix}_${uidCounter.toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
+  const randSuffix = Math.floor(rng() * 1679616).toString(36).padStart(4, '0');
+  return `${prefix}_${uidCounter.toString(36)}_${randSuffix}`;
 }
 
-function randomName(): string {
-  const prefix = NAMES[Math.floor(Math.random() * NAMES.length)];
-  const suffix = Math.floor(Math.random() * 900) + 100;
+function randomName(rng: () => number = Math.random): string {
+  const prefix = NAMES[Math.floor(rng() * NAMES.length)];
+  const suffix = Math.floor(rng() * 900) + 100;
   return `${prefix}-${suffix}`;
 }
 
@@ -58,7 +68,11 @@ export function createDefaultConfig(): SimulationConfig {
     maxResources: 250,
     resourceSpawnRate: 70,
     reproductionProbability: 0.4,
-    mutationRate: 0.08,
+    mutationRate: 0.14,
+    mutationProbability: 0.14,
+    mutationStrength: 0.10,
+    mutationMode: 'minor',
+    randomSeed: '',
     temperature: 22,
     toxicity: 0,
     gravity: 1.0,
@@ -90,12 +104,12 @@ export function getSpeciesColor(species: SpeciesType): string {
   }
 }
 
-function createIndividualTraits(efficiencyOverride?: number): OrganismTraits {
+function createIndividualTraits(efficiencyOverride?: number, rng: () => number = Math.random): OrganismTraits {
   return {
-    turnRate: 0.18 + Math.random() * 0.42,
-    foragingBias: 0.75 + Math.random() * 0.65,
-    curiosity: 0.55 + Math.random() * 0.9,
-    efficiency: efficiencyOverride ?? 0.85 + Math.random() * 0.35,
+    turnRate: 0.18 + rng() * 0.42,
+    foragingBias: 0.75 + rng() * 0.65,
+    curiosity: 0.55 + rng() * 0.9,
+    efficiency: efficiencyOverride ?? 0.85 + rng() * 0.35,
   };
 }
 
@@ -109,7 +123,13 @@ function createDefaultObstacles(worldWidth: number, worldHeight: number): Obstac
   ];
 }
 
-function avoidObstaclesPosition(x: number, y: number, radius: number, obstacles: Obstacle[]): { x: number; y: number } {
+function avoidObstaclesPosition(
+  x: number,
+  y: number,
+  radius: number,
+  obstacles: Obstacle[],
+  rng: () => number = Math.random
+): { x: number; y: number } {
   let px = x;
   let py = y;
   for (let i = 0; i < obstacles.length; i++) {
@@ -119,12 +139,23 @@ function avoidObstaclesPosition(x: number, y: number, radius: number, obstacles:
     const dy = py - obs.y;
     const dist = Math.hypot(dx, dy);
     if (dist < minDist) {
-      const angle = dist > 0.01 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+      const angle = dist > 0.01 ? Math.atan2(dy, dx) : rng() * Math.PI * 2;
       px = obs.x + Math.cos(angle) * minDist;
       py = obs.y + Math.sin(angle) * minDist;
     }
   }
   return { x: px, y: py };
+}
+
+function syncOrganismWithGeneticProfile(org: Organism): void {
+  const gp = org.geneticProfile;
+  org.genome.speed = gp.movementSpeed;
+  org.genome.perception = gp.resourceDetectionRadius;
+  org.traits.efficiency = gp.energyEfficiency;
+  org.personality.curiosity = gp.curiosity;
+  org.personality.explorationTendency = gp.explorationTendency;
+  org.maxAge = Math.round(gp.lifespanPotential);
+  org.maturityAge = Math.max(140, Math.round(org.maxAge * 0.09));
 }
 
 export function spawnOrganism(
@@ -139,52 +170,57 @@ export function spawnOrganism(
   obstacles: Obstacle[] = [],
   inheritedGeneticProfile?: GeneticProfile,
   parentIds: [string, string] | null = null,
-  birthTick = 0
+  birthTick = 0,
+  rng: () => number = Math.random,
+  mutatedProfileOverride?: GeneticProfile,
+  mutatedTraits: GeneticTraitKey[] = [],
+  customId?: string,
+  customName?: string
 ): Organism {
   const base = createDefaultGenome(species);
-  const personality = createPersonalityTraits(species);
+  const personality = createPersonalityTraits(species, rng);
 
   const initialGenome: Genome = parentGenome
     ? { ...parentGenome }
     : {
         ...base,
-        speed: Math.max(0.55, Math.min(2.4, base.speed + (Math.random() - 0.5) * 0.28)),
-        perception: Math.max(75, Math.min(290, base.perception + (Math.random() - 0.5) * 32)),
-        size: Math.max(4.5, Math.min(18, base.size + (Math.random() - 0.5) * 1.2)),
+        speed: Math.max(0.55, Math.min(2.4, base.speed + (rng() - 0.5) * 0.28)),
+        perception: Math.max(75, Math.min(290, base.perception + (rng() - 0.5) * 32)),
+        size: Math.max(4.5, Math.min(18, base.size + (rng() - 0.5) * 1.2)),
       };
 
-  const geneticProfile =
-    inheritedGeneticProfile ?? createFounderGeneticProfile(species, initialGenome, personality);
+  const baseProfile =
+    inheritedGeneticProfile ?? createFounderGeneticProfile(species, initialGenome, personality, rng);
+  const finalProfile = mutatedProfileOverride ? { ...mutatedProfileOverride } : { ...baseProfile };
 
-  // Synchronize genetic profile with operational genome, personality, traits, and lifespan
   const genome: Genome = {
     ...initialGenome,
-    speed: geneticProfile.movementSpeed,
-    perception: geneticProfile.resourceDetectionRadius,
+    speed: finalProfile.movementSpeed,
+    perception: finalProfile.resourceDetectionRadius,
   };
-  personality.curiosity = geneticProfile.curiosity;
-  personality.explorationTendency = geneticProfile.explorationTendency;
+  personality.curiosity = finalProfile.curiosity;
+  personality.explorationTendency = finalProfile.explorationTendency;
 
   const margin = 45;
-  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2);
-  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2);
-  const safePos = avoidObstaclesPosition(rawX, rawY, genome.size, obstacles);
+  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + rng() * Math.max(10, worldWidth - margin * 2);
+  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + rng() * Math.max(10, worldHeight - margin * 2);
+  const safePos = avoidObstaclesPosition(rawX, rawY, genome.size, obstacles, rng);
   const posX = Math.max(margin, Math.min(worldWidth - margin, safePos.x));
   const posY = Math.max(margin, Math.min(worldHeight - margin, safePos.y));
 
-  const direction = Math.random() * Math.PI * 2 - Math.PI;
+  const direction = rng() * Math.PI * 2 - Math.PI;
   const initialSpeed = genome.speed * (0.75 + personality.movementTendency * 0.45);
   const vx = Math.cos(direction) * initialSpeed;
   const vy = Math.sin(direction) * initialSpeed;
   const maxEnergy = 180 + Math.round(genome.size * 3);
-  const startingEnergy = parentIds ? maxEnergy * 0.54 : maxEnergy * (0.58 + Math.random() * 0.26);
-  const maxAge = Math.round(geneticProfile.lifespanPotential);
+  const startingEnergy = parentIds ? maxEnergy * 0.54 : maxEnergy * (0.58 + rng() * 0.26);
+  const maxAge = Math.round(finalProfile.lifespanPotential);
   const maturityAge = Math.max(140, Math.round(maxAge * 0.09));
 
   const org: Organism = {
-    id: generateUniqueId('org'),
-    geneticId: createGeneticId(),
-    name: randomName(),
+    id: customId ?? generateUniqueId('org', rng),
+    geneticId: createGeneticId(rng),
+    name: customName ?? randomName(rng),
     species,
     x: posX,
     y: posY,
@@ -192,7 +228,7 @@ export function spawnOrganism(
     vy,
     direction,
     speed: initialSpeed,
-    wanderAngle: Math.random() * Math.PI * 2,
+    wanderAngle: rng() * Math.PI * 2,
     energy: startingEnergy,
     maxEnergy,
     health: 100,
@@ -208,18 +244,26 @@ export function spawnOrganism(
     birthTimestamp: new Date().toLocaleTimeString(),
     color: getSpeciesColor(species),
     genome,
-    geneticProfile,
-    traits: createIndividualTraits(geneticProfile.energyEfficiency),
+    geneticProfile: finalProfile,
+    inheritedProfile: { ...baseProfile },
+    mutatedTraits: [...mutatedTraits],
+    mutationCount: mutatedTraits.length,
+    traits: createIndividualTraits(finalProfile.energyEfficiency, rng),
     personality,
     state: 'EXPLORING',
     stateTicks: 0,
-    currentActivity: parentIds ? `Newborn Gen #${generation} entering ecosystem` : 'Initializing sector exploration',
+    currentActivity: parentIds
+      ? mutatedTraits.length > 0
+        ? `Newborn Gen #${generation} (${mutatedTraits.length} mutated traits)`
+        : `Newborn Gen #${generation} entering ecosystem`
+      : 'Initializing sector exploration',
     survivalStatus: 'Stable',
     offspringCount: 0,
     killsCount: 0,
     foodEaten: 0,
     pathHistory: [{ x: posX, y: posY }],
   };
+  syncOrganismWithGeneticProfile(org);
   org.survivalStatus = computeSurvivalStatus(org);
   return org;
 }
@@ -230,21 +274,22 @@ export function spawnResource(
   type?: 'biomass' | 'mineral' | 'crystal',
   x?: number,
   y?: number,
-  obstacles: Obstacle[] = []
+  obstacles: Obstacle[] = [],
+  rng: () => number = Math.random
 ): Resource {
   const types: ('biomass' | 'mineral' | 'crystal')[] = ['biomass', 'biomass', 'mineral', 'crystal'];
-  const resType = type || types[Math.floor(Math.random() * types.length)];
+  const resType = type || types[Math.floor(rng() * types.length)];
   let energy = 48;
   if (resType === 'mineral') energy = 80;
   if (resType === 'crystal') energy = 128;
 
   const margin = 32;
-  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2);
-  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2);
-  const safePos = avoidObstaclesPosition(rawX, rawY, 10, obstacles);
+  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + rng() * Math.max(10, worldWidth - margin * 2);
+  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + rng() * Math.max(10, worldHeight - margin * 2);
+  const safePos = avoidObstaclesPosition(rawX, rawY, 10, obstacles, rng);
 
   return {
-    id: generateUniqueId('res'),
+    id: generateUniqueId('res', rng),
     x: Math.max(margin, Math.min(worldWidth - margin, safePos.x)),
     y: Math.max(margin, Math.min(worldHeight - margin, safePos.y)),
     energy,
@@ -260,12 +305,18 @@ export interface SimulationRuntimeState {
   stats: SimulationStats;
   logs: SimulationLog[];
   birthHistory: BirthRecord[];
+  mutationHistory: MutationEvent[];
   lineageMap: Map<string, LineageNode>;
   baselineGeneticTraits: GeneticProfile;
+  rng: () => number;
   resourceSpawnAccumulator: number;
   totalLifespanSum: number;
   deceasedCount: number;
   totalBirths: number;
+  totalMutations: number;
+  mutationMagnitudeSum: number;
+  mutationsByTrait: Record<GeneticTraitKey, number>;
+  mutationsPerGeneration: Record<number, number>;
 }
 
 function registerLineageNode(map: Map<string, LineageNode>, org: Organism): void {
@@ -281,7 +332,6 @@ function registerLineageNode(map: Map<string, LineageNode>, org: Organism): void
     alive: true,
   });
 
-  // Cap lineage history safely at 600 nodes to prevent unbounded memory growth
   if (map.size > 600) {
     for (const [key, node] of map) {
       if (!node.alive) {
@@ -295,6 +345,9 @@ function registerLineageNode(map: Map<string, LineageNode>, org: Organism): void
 export function initializeSimulation(config: SimulationConfig): SimulationRuntimeState {
   uidCounter = 0;
   resetGeneticCounter();
+  resetMutationCounter();
+  const rng = createSeededRng(config.randomSeed);
+
   const obstacles = createDefaultObstacles(config.width, config.height);
   const organisms: Organism[] = [];
   const lineageMap = new Map<string, LineageNode>();
@@ -314,12 +367,16 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
       config.width,
       config.height,
       sp,
-      0, // Generation 0 for initial population
+      0,
       undefined,
       undefined,
       undefined,
       config.mutationRate,
-      obstacles
+      obstacles,
+      undefined,
+      null,
+      0,
+      rng
     );
     organisms.push(founder);
     registerLineageNode(lineageMap, founder);
@@ -329,18 +386,18 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   const resCount = Math.min(config.initialResources, config.maxResources);
   const clusterCount = Math.max(2, Math.floor(resCount / 18));
   const clusters = Array.from({ length: clusterCount }, () => ({
-    x: 120 + Math.random() * Math.max(10, config.width - 240),
-    y: 120 + Math.random() * Math.max(10, config.height - 240),
+    x: 120 + rng() * Math.max(10, config.width - 240),
+    y: 120 + rng() * Math.max(10, config.height - 240),
   }));
 
   for (let i = 0; i < resCount; i++) {
     if (i % 3 !== 0 && clusters.length > 0) {
       const cluster = clusters[i % clusters.length];
-      const rx = cluster.x + (Math.random() - 0.5) * 260;
-      const ry = cluster.y + (Math.random() - 0.5) * 220;
-      resources.push(spawnResource(config.width, config.height, undefined, rx, ry, obstacles));
+      const rx = cluster.x + (rng() - 0.5) * 260;
+      const ry = cluster.y + (rng() - 0.5) * 220;
+      resources.push(spawnResource(config.width, config.height, undefined, rx, ry, obstacles, rng));
     } else {
-      resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles));
+      resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles, rng));
     }
   }
 
@@ -352,6 +409,8 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   };
 
   const baselineGeneticTraits = computeAverageGeneticTraits(organisms);
+  const mutationsByTrait = createEmptyTraitMutationMap();
+  const diversity = computeGeneticDiversityIndex(organisms);
   const avgEnergy =
     organisms.length > 0
       ? Math.round(organisms.reduce((acc, o) => acc + o.energy, 0) / organisms.length)
@@ -366,6 +425,12 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     reproductionRate: 0,
     maxGeneration: 0,
     generationBreakdown: { 0: organisms.length },
+    totalMutations: 0,
+    mutationFrequency: 0,
+    averageMutationMagnitude: 0,
+    mutationsByTrait: { ...mutationsByTrait },
+    mutationsPerGeneration: {},
+    geneticDiversityIndex: diversity,
     averageGeneticTraits: { ...baselineGeneticTraits },
     baselineGeneticTraits: { ...baselineGeneticTraits },
     speciesBreakdown: initialBreakdown,
@@ -381,6 +446,8 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
         resources: resources.length,
         health: organisms.length > 0 ? 90 : 0,
         births: 0,
+        mutations: 0,
+        diversity,
         species: { ...initialBreakdown },
       },
     ],
@@ -388,11 +455,11 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
 
   const logs: SimulationLog[] = [
     {
-      id: generateUniqueId('log'),
+      id: generateUniqueId('log', rng),
       timestamp: new Date().toLocaleTimeString(),
       timeStep: 0,
       type: 'milestone',
-      message: `GENESIS initialized Generation 0 with ${organisms.length} founders and ${resources.length} resource nodes.`,
+      message: `GENESIS initialized Gen 0 (${organisms.length} founders) | Mutation Mode: ${config.mutationMode.toUpperCase()}${config.randomSeed ? ` | Seed: ${config.randomSeed}` : ''}.`,
     },
   ];
 
@@ -403,12 +470,18 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     stats,
     logs,
     birthHistory: [],
+    mutationHistory: [],
     lineageMap,
     baselineGeneticTraits,
+    rng,
     resourceSpawnAccumulator: 0,
     totalLifespanSum: 0,
     deceasedCount: 0,
     totalBirths: 0,
+    totalMutations: 0,
+    mutationMagnitudeSum: 0,
+    mutationsByTrait,
+    mutationsPerGeneration: {},
   };
 }
 
@@ -416,10 +489,11 @@ function addLog(
   logs: SimulationLog[],
   timeStep: number,
   type: SimulationLog['type'],
-  message: string
+  message: string,
+  rng: () => number = Math.random
 ) {
   logs.unshift({
-    id: generateUniqueId('log'),
+    id: generateUniqueId('log', rng),
     timestamp: new Date().toLocaleTimeString(),
     timeStep,
     type,
@@ -440,12 +514,33 @@ export function reproduceParents(
   if (state.organisms.length >= config.maxPopulation) return null;
   if (!areCompatibleMates(parentA, parentB, 96)) return null;
 
-  const inheritedProfile = inheritGeneticProfile(parentA.geneticProfile, parentB.geneticProfile);
+  const rng = state.rng;
+  const inheritedProfile = inheritGeneticProfile(parentA.geneticProfile, parentB.geneticProfile, rng);
   const childGen = Math.max(parentA.generation, parentB.generation) + 1;
-  const spawnX = (parentA.x + parentB.x) / 2 + (Math.random() - 0.5) * 24;
-  const spawnY = (parentA.y + parentB.y) / 2 + (Math.random() - 0.5) * 24;
+  const childId = generateUniqueId('org', rng);
+  const childName = randomName(rng);
+  const timestamp = new Date().toLocaleTimeString();
 
-  // Consume energy from both participating parents
+  // Apply independent trait mutations per Phase 5 specification
+  const mutationOutcome = applyGeneticMutations(
+    inheritedProfile,
+    {
+      organismId: childId,
+      organismName: childName,
+      species: parentA.species,
+      generation: childGen,
+      parentIds: [parentA.id, parentB.id],
+      parentNames: [parentA.name, parentB.name],
+      tick: currentTick,
+      timestamp,
+    },
+    config,
+    rng
+  );
+
+  const spawnX = (parentA.x + parentB.x) / 2 + (rng() - 0.5) * 24;
+  const spawnY = (parentA.y + parentB.y) / 2 + (rng() - 0.5) * 24;
+
   const costA = Math.min(parentA.energy * 0.34, 48);
   const costB = Math.min(parentB.energy * 0.34, 48);
   parentA.energy = Math.max(10, parentA.energy - costA);
@@ -461,12 +556,18 @@ export function reproduceParents(
     parentA.genome,
     spawnX,
     spawnY,
-    config.mutationRate,
+    config.mutationProbability,
     state.obstacles,
     inheritedProfile,
     [parentA.id, parentB.id],
-    currentTick
+    currentTick,
+    rng,
+    mutationOutcome.mutatedProfile,
+    mutationOutcome.mutatedTraits,
+    childId,
+    childName
   );
+  child.birthTimestamp = timestamp;
 
   parentA.offspringIds.push(child.id);
   parentB.offspringIds.push(child.id);
@@ -483,8 +584,23 @@ export function reproduceParents(
   const nodeB = state.lineageMap.get(parentB.id);
   if (nodeB) nodeB.offspringIds.push(child.id);
 
+  // Record mutation events & update mutation analytics
+  if (mutationOutcome.events.length > 0) {
+    for (let i = 0; i < mutationOutcome.events.length; i++) {
+      const ev = mutationOutcome.events[i];
+      state.mutationHistory.unshift(ev);
+      state.totalMutations += 1;
+      state.mutationMagnitudeSum += ev.normalizedMagnitude;
+      state.mutationsByTrait[ev.trait] += 1;
+      state.mutationsPerGeneration[childGen] = (state.mutationsPerGeneration[childGen] || 0) + 1;
+    }
+    if (state.mutationHistory.length > 150) {
+      state.mutationHistory.length = 150;
+    }
+  }
+
   const record: BirthRecord = {
-    id: generateUniqueId('birth'),
+    id: generateUniqueId('birth', rng),
     offspringId: child.id,
     offspringName: child.name,
     species: child.species,
@@ -492,7 +608,13 @@ export function reproduceParents(
     parentIds: [parentA.id, parentB.id],
     parentNames: [parentA.name, parentB.name],
     tick: currentTick,
-    timestamp: child.birthTimestamp,
+    timestamp,
+    parentATraits: { ...parentA.geneticProfile },
+    parentBTraits: { ...parentB.geneticProfile },
+    inheritedTraits: { ...inheritedProfile },
+    offspringTraits: { ...child.geneticProfile },
+    mutatedTraits: [...mutationOutcome.mutatedTraits],
+    mutationCount: mutationOutcome.mutatedTraits.length,
     parentAverageTraits: {
       movementSpeed: Number(
         ((parentA.geneticProfile.movementSpeed + parentB.geneticProfile.movementSpeed) / 2).toFixed(3)
@@ -510,13 +632,6 @@ export function reproduceParents(
         (parentA.geneticProfile.lifespanPotential + parentB.geneticProfile.lifespanPotential) / 2
       ),
     },
-    offspringTraits: {
-      movementSpeed: child.geneticProfile.movementSpeed,
-      energyEfficiency: child.geneticProfile.energyEfficiency,
-      resourceDetectionRadius: child.geneticProfile.resourceDetectionRadius,
-      environmentalTolerance: child.geneticProfile.environmentalTolerance,
-      lifespanPotential: child.geneticProfile.lifespanPotential,
-    },
   };
 
   state.birthHistory.unshift(record);
@@ -527,8 +642,11 @@ export function reproduceParents(
   addLog(
     state.logs,
     currentTick,
-    'birth',
-    `Gen #${child.generation} birth: ${child.name} (${child.species}) from ${parentA.name} & ${parentB.name}.`
+    mutationOutcome.events.length > 0 ? 'evolution' : 'birth',
+    mutationOutcome.events.length > 0
+      ? `Gen #${child.generation} mutation birth: ${child.name} (${mutationOutcome.events.map(e => `${e.traitLabel} ${e.percentChange >= 0 ? '+' : ''}${e.percentChange}%`).join(', ')}).`
+      : `Gen #${child.generation} birth: ${child.name} (${child.species}) from ${parentA.name} & ${parentB.name}.`,
+    rng
   );
 
   return child;
@@ -536,7 +654,7 @@ export function reproduceParents(
 
 export function stepSimulation(state: SimulationRuntimeState, config: SimulationConfig): void {
   const newTimeStep = state.stats.timeStep + 1;
-  const { organisms, resources, obstacles, logs } = state;
+  const { organisms, resources, obstacles, logs, rng } = state;
 
   const dayFactor = config.dayNightCycle
     ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(newTimeStep * 0.015))
@@ -549,25 +667,25 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   while (state.resourceSpawnAccumulator >= 1) {
     state.resourceSpawnAccumulator -= 1;
     if (resources.length < config.maxResources) {
-      if (resources.length > 0 && Math.random() < 0.35) {
-        const anchor = resources[Math.floor(Math.random() * resources.length)];
+      if (resources.length > 0 && rng() < 0.35) {
+        const anchor = resources[Math.floor(rng() * resources.length)];
         resources.push(
           spawnResource(
             config.width,
             config.height,
             undefined,
-            anchor.x + (Math.random() - 0.5) * 180,
-            anchor.y + (Math.random() - 0.5) * 180,
-            obstacles
+            anchor.x + (rng() - 0.5) * 180,
+            anchor.y + (rng() - 0.5) * 180,
+            obstacles,
+            rng
           )
         );
       } else {
-        resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles));
+        resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles, rng));
       }
     }
   }
 
-  // Build spatial hash grids once per tick
   const orgGrid = buildSpatialGrid(organisms, config.width, 160);
   const resGrid = buildSpatialGrid(resources, config.width, 160);
   const scratchOrgs: Organism[] = [];
@@ -613,7 +731,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     org.currentActivity = decision.activity;
     org.targetResourceId = decision.targetResourceId;
 
-    applyIntelligentSteering(org, perceptionCtx, obstacles, config);
+    applyIntelligentSteering(org, perceptionCtx, obstacles, config, rng);
 
     if (newTimeStep % 2 === 0) {
       org.pathHistory.push({ x: org.x, y: org.y });
@@ -633,7 +751,6 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       }
     }
 
-    // Energy expenditure modulated by genetic energyEfficiency & environmentalTolerance
     const basalCost = 0.028 * org.genome.metabolism * (org.state === 'RESTING' ? 0.35 : 1.0);
     const movementCost =
       (org.speed * 0.052 * org.genome.metabolism * (org.genome.size / 10)) / org.geneticProfile.energyEfficiency;
@@ -687,12 +804,13 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
           predator.foodEaten += 1;
           deadIndices.add(j);
 
-          if (Math.random() < 0.15) {
+          if (rng() < 0.15) {
             addLog(
               logs,
               newTimeStep,
               'warning',
-              `${predator.name} (${predator.species}) captured ${prey.name} (${prey.species}).`
+              `${predator.name} (${predator.species}) captured ${prey.name} (${prey.species}).`,
+              rng
             );
           }
           break;
@@ -701,7 +819,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     }
   }
 
-  // 5. Remove inactive/dead organisms and track lifespans + lineage status
+  // 5. Remove inactive/dead organisms
   if (deadIndices.size > 0) {
     let writeIdx = 0;
     for (let i = 0; i < organisms.length; i++) {
@@ -713,18 +831,18 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
         const node = state.lineageMap.get(dead.id);
         if (node) node.alive = false;
 
-        if (dead.age >= dead.maxAge && resources.length < config.maxResources && Math.random() < 0.45) {
-          resources.push(spawnResource(config.width, config.height, 'biomass', dead.x, dead.y, obstacles));
+        if (dead.age >= dead.maxAge && resources.length < config.maxResources && rng() < 0.45) {
+          resources.push(spawnResource(config.width, config.height, 'biomass', dead.x, dead.y, obstacles, rng));
         }
 
-        if (Math.random() < 0.08) {
+        if (rng() < 0.08) {
           const reason =
             dead.age >= dead.maxAge
               ? 'natural lifespan limit'
               : dead.energy <= 0
               ? 'energy depletion'
               : 'environmental stress';
-          addLog(logs, newTimeStep, 'death', `${dead.name} (Gen #${dead.generation}) lost at age ${dead.age} (${reason}).`);
+          addLog(logs, newTimeStep, 'death', `${dead.name} (Gen #${dead.generation}) lost at age ${dead.age} (${reason}).`, rng);
         }
       } else {
         organisms[writeIdx++] = organisms[i];
@@ -733,10 +851,9 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     organisms.length = writeIdx;
   }
 
-  // 6. Compatible two-parent reproduction & genetic inheritance (respecting maxPopulation)
+  // 6. Compatible two-parent reproduction & genetic mutation
   const initialAliveCount = organisms.length;
   if (initialAliveCount >= 2 && initialAliveCount < config.maxPopulation) {
-    // Check candidate pairs among existing living organisms
     for (let i = 0; i < initialAliveCount; i++) {
       if (organisms.length >= config.maxPopulation) break;
       const parentA = organisms[i];
@@ -755,7 +872,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
             ? 1.0
             : config.reproductionProbability * (0.25 + avgTendency * 0.75) * 0.25;
 
-        if (Math.random() <= effectiveProb) {
+        if (rng() <= effectiveProb) {
           reproduceParents(parentA, parentB, state, config, newTimeStep);
         }
         break;
@@ -763,7 +880,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     }
   }
 
-  // 7. Recompute live statistics & generational analytics
+  // 7. Recompute live statistics, generational & mutation analytics
   const speciesBreakdown: Record<SpeciesType, number> = {
     'Photovore Alpha': 0,
     'Omnivore Beta': 0,
@@ -792,6 +909,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     state.deceasedCount > 0 ? Math.round(state.totalLifespanSum / state.deceasedCount) : avgAge;
   const averageGeneticTraits = computeAverageGeneticTraits(organisms);
   const reproductionRate = Number(((state.totalBirths / Math.max(1, newTimeStep)) * 100).toFixed(2));
+  const geneticDiversityIndex = computeGeneticDiversityIndex(organisms);
+  const mutationFrequency =
+    state.totalBirths > 0 ? Number((state.totalMutations / state.totalBirths).toFixed(2)) : 0;
+  const averageMutationMagnitude =
+    state.totalMutations > 0 ? Number((state.mutationMagnitudeSum / state.totalMutations).toFixed(2)) : 0;
 
   let healthScore = 92;
   if (totalPopulation === 0) {
@@ -813,6 +935,8 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       resources: resources.length,
       health: healthScore,
       births: state.totalBirths,
+      mutations: state.totalMutations,
+      diversity: geneticDiversityIndex,
       species: { ...speciesBreakdown },
     });
     if (history.length > 60) {
@@ -829,6 +953,12 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     reproductionRate,
     maxGeneration,
     generationBreakdown,
+    totalMutations: state.totalMutations,
+    mutationFrequency,
+    averageMutationMagnitude,
+    mutationsByTrait: { ...state.mutationsByTrait },
+    mutationsPerGeneration: { ...state.mutationsPerGeneration },
+    geneticDiversityIndex,
     averageGeneticTraits,
     baselineGeneticTraits: state.baselineGeneticTraits,
     speciesBreakdown,

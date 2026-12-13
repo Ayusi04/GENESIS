@@ -3,6 +3,7 @@ import {
   BehaviourState,
   BirthRecord,
   LineageNode,
+  MutationEvent,
   Organism,
   SimulationConfig,
   SimulationStats,
@@ -11,7 +12,7 @@ import {
 } from '../types/simulation';
 import { SimulationController } from '../simulation/SimulationController';
 import { SimulationRuntimeState } from '../simulation/engine';
-import { Play, Pause, ZoomIn, ZoomOut, Plus, Zap, Crosshair, Maximize2, Sparkles, GitBranch } from 'lucide-react';
+import { Play, Pause, ZoomIn, ZoomOut, Plus, Zap, Crosshair, Maximize2, Sparkles, GitBranch, Dna } from 'lucide-react';
 
 interface EcosystemViewProps {
   controller: SimulationController;
@@ -19,6 +20,7 @@ interface EcosystemViewProps {
   setConfig: React.Dispatch<React.SetStateAction<SimulationConfig>>;
   stats: SimulationStats;
   birthHistory: BirthRecord[];
+  mutationHistory: MutationEvent[];
   lineageMap: Record<string, LineageNode>;
   onSpawnOrganism: (species?: SpeciesType) => void;
   onSpawnResource: () => void;
@@ -80,6 +82,7 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
   setConfig,
   stats,
   birthHistory,
+  mutationHistory,
   lineageMap,
   onSpawnOrganism,
   onSpawnResource,
@@ -338,9 +341,18 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
         if (isNewborn) {
           ctx.beginPath();
           ctx.arc(org.x, org.y, org.genome.size * (1.8 + pulse * 0.8), 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(52, 211, 153, 0.75)';
+          ctx.strokeStyle = org.mutationCount > 0 ? 'rgba(168, 85, 247, 0.85)' : 'rgba(52, 211, 153, 0.75)';
           ctx.lineWidth = 1.8 / scale;
           ctx.stroke();
+        } else if (org.mutationCount > 0) {
+          // Subtle genetic variation indicator for mutated specimens
+          ctx.beginPath();
+          ctx.arc(org.x, org.y, org.genome.size * 1.65, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.42)';
+          ctx.lineWidth = 1.1 / scale;
+          ctx.setLineDash([2, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
 
         // Behavioural state ring indicator
@@ -658,18 +670,24 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
             Sector: {config.width}×{config.height} | FPS: {fps} | Pop: {stats.totalPopulation}/{config.maxPopulation} | Max Gen: #{stats.maxGeneration}
           </div>
 
-          {/* Live Birth Notifications Overlay */}
-          {recentBirths.length > 0 && (
+          {/* Live Birth & Mutation Notifications Overlay */}
+          {(recentBirths.length > 0 || mutationHistory.some(m => stats.timeStep - m.tick <= 140)) && (
             <div className="absolute top-4 right-4 z-10 space-y-1.5 max-w-xs pointer-events-none">
               {recentBirths.map(b => (
                 <div
                   key={b.id}
-                  className="bg-[#090d16]/90 backdrop-blur-md border border-emerald-500/35 rounded-xl px-3 py-2 text-[11px] font-mono shadow-lg flex items-center gap-2"
+                  className={`bg-[#090d16]/90 backdrop-blur-md border rounded-xl px-3 py-2 text-[11px] font-mono shadow-lg flex items-center gap-2 ${
+                    b.mutationCount > 0 ? 'border-purple-500/45' : 'border-emerald-500/35'
+                  }`}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  {b.mutationCount > 0 ? (
+                    <Dna className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  )}
                   <div className="min-w-0">
-                    <div className="text-emerald-300 font-semibold truncate">
-                      Gen #{b.generation} Birth: {b.offspringName}
+                    <div className={`font-semibold truncate ${b.mutationCount > 0 ? 'text-purple-300' : 'text-emerald-300'}`}>
+                      Gen #{b.generation} {b.mutationCount > 0 ? `Mutant (${b.mutationCount})` : 'Birth'}: {b.offspringName}
                     </div>
                     <div className="text-slate-400 text-[10px] truncate">
                       {b.parentNames[0]} × {b.parentNames[1]}
@@ -777,52 +795,87 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
               <div className="space-y-2 pt-2 border-t border-[#1e293b]">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-mono font-bold text-emerald-400">GENETIC PROFILE</h4>
-                  <span className="text-[10px] font-mono text-slate-500">vs Gen 0</span>
+                  {selectedOrganism.mutationCount > 0 ? (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300">
+                      {selectedOrganism.mutationCount} MUTATED
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-mono text-slate-500">vs Gen 0</span>
+                  )}
                 </div>
                 <div className="space-y-1 font-mono text-[11px]">
                   <div className="flex justify-between text-slate-400">
-                    <span>Movement Speed:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('movementSpeed') ? 'text-purple-300 font-semibold' : ''}>
+                      Movement Speed{selectedOrganism.mutatedTraits.includes('movementSpeed') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{selectedOrganism.geneticProfile.movementSpeed.toFixed(2)}</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.movementSpeed, baseline.movementSpeed)})</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Energy Efficiency:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('energyEfficiency') ? 'text-purple-300 font-semibold' : ''}>
+                      Energy Efficiency{selectedOrganism.mutatedTraits.includes('energyEfficiency') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{selectedOrganism.geneticProfile.energyEfficiency.toFixed(2)}</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.energyEfficiency, baseline.energyEfficiency)})</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Detection Radius:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('resourceDetectionRadius') ? 'text-purple-300 font-semibold' : ''}>
+                      Detection Radius{selectedOrganism.mutatedTraits.includes('resourceDetectionRadius') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{Math.round(selectedOrganism.geneticProfile.resourceDetectionRadius)}px</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.resourceDetectionRadius, baseline.resourceDetectionRadius)})</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Env Tolerance:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('environmentalTolerance') ? 'text-purple-300 font-semibold' : ''}>
+                      Env Tolerance{selectedOrganism.mutatedTraits.includes('environmentalTolerance') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{Math.round(selectedOrganism.geneticProfile.environmentalTolerance * 100)}%</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.environmentalTolerance, baseline.environmentalTolerance)})</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Lifespan Potential:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('lifespanPotential') ? 'text-purple-300 font-semibold' : ''}>
+                      Lifespan Potential{selectedOrganism.mutatedTraits.includes('lifespanPotential') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{selectedOrganism.geneticProfile.lifespanPotential}t</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.lifespanPotential, baseline.lifespanPotential)})</span>
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-400">
-                    <span>Repro Tendency:</span>
+                    <span className={selectedOrganism.mutatedTraits.includes('reproductionTendency') ? 'text-purple-300 font-semibold' : ''}>
+                      Repro Tendency{selectedOrganism.mutatedTraits.includes('reproductionTendency') ? ' *' : ''}:
+                    </span>
                     <span>
                       <span className="text-white">{Math.round(selectedOrganism.geneticProfile.reproductionTendency * 100)}%</span>{' '}
                       <span className="text-cyan-400">({formatTraitDelta(selectedOrganism.geneticProfile.reproductionTendency, baseline.reproductionTendency)})</span>
                     </span>
                   </div>
                 </div>
+
+                {/* Specimen Mutation Events */}
+                {selectedOrganism.mutationCount > 0 && (
+                  <div className="bg-[#090d16] border border-purple-500/25 rounded-xl p-2 space-y-1 mt-1">
+                    <div className="text-[10px] font-mono text-purple-300 uppercase">Recorded Mutations</div>
+                    {mutationHistory
+                      .filter(m => m.organismId === selectedOrganism.id)
+                      .map(m => (
+                        <div key={m.id} className="flex justify-between text-[10px] font-mono text-slate-300">
+                          <span>{m.traitLabel}:</span>
+                          <span className={m.percentChange >= 0 ? 'text-emerald-400' : 'text-amber-400'}>
+                            {m.previousValue} → {m.newValue} ({m.percentChange >= 0 ? '+' : ''}{m.percentChange}%)
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
 
               {/* Personality Characteristics */}

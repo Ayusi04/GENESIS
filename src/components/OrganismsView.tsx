@@ -116,9 +116,16 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                       <p className="text-[10px] text-slate-500 font-mono">{org.id} • {org.geneticId}</p>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-blue-300">
-                    Gen #{org.generation}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-blue-300">
+                      Gen #{org.generation}
+                    </span>
+                    {org.mutationCount > 0 && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 border border-purple-500/30 text-purple-300">
+                        {org.mutationCount} mut
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2 font-mono text-xs pt-2 border-t border-[#1e293b]">

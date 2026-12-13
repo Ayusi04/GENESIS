@@ -23,10 +23,10 @@ export function resetGeneticCounter(): void {
   geneticIdCounter = 0;
 }
 
-export function createGeneticId(): string {
+export function createGeneticId(rng: () => number = Math.random): string {
   geneticIdCounter += 1;
   const partA = geneticIdCounter.toString(36).toUpperCase().padStart(3, '0');
-  const partB = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const partB = Math.floor(rng() * 1679616).toString(36).padStart(4, '0').toUpperCase();
   return `DNA-${partA}-${partB}`;
 }
 
@@ -37,7 +37,8 @@ function clamp(val: number, min: number, max: number): number {
 export function createFounderGeneticProfile(
   species: SpeciesType,
   genome: Genome,
-  personality: PersonalityTraits
+  personality: PersonalityTraits,
+  rng: () => number = Math.random
 ): GeneticProfile {
   let baseEfficiency = 1.0;
   let baseTolerance = 0.55;
@@ -77,7 +78,7 @@ export function createFounderGeneticProfile(
     ),
     energyEfficiency: Number(
       clamp(
-        baseEfficiency + (Math.random() - 0.5) * 0.24,
+        baseEfficiency + (rng() - 0.5) * 0.24,
         GENETIC_LIMITS.energyEfficiency.min,
         GENETIC_LIMITS.energyEfficiency.max
       ).toFixed(3)
@@ -105,21 +106,21 @@ export function createFounderGeneticProfile(
     ),
     environmentalTolerance: Number(
       clamp(
-        baseTolerance + (Math.random() - 0.5) * 0.34,
+        baseTolerance + (rng() - 0.5) * 0.34,
         GENETIC_LIMITS.environmentalTolerance.min,
         GENETIC_LIMITS.environmentalTolerance.max
       ).toFixed(3)
     ),
     lifespanPotential: Math.round(
       clamp(
-        baseLifespan + (Math.random() - 0.5) * 700,
+        baseLifespan + (rng() - 0.5) * 700,
         GENETIC_LIMITS.lifespanPotential.min,
         GENETIC_LIMITS.lifespanPotential.max
       )
     ),
     reproductionTendency: Number(
       clamp(
-        baseRepro + (Math.random() - 0.5) * 0.32,
+        baseRepro + (rng() - 0.5) * 0.32,
         GENETIC_LIMITS.reproductionTendency.min,
         GENETIC_LIMITS.reproductionTendency.max
       ).toFixed(3)
@@ -132,19 +133,19 @@ function blendTrait(
   valB: number,
   min: number,
   max: number,
-  decimals = 3
+  decimals = 3,
+  rng: () => number = Math.random
 ): number {
-  const weight = 0.25 + Math.random() * 0.5; // genuine combination of both parents
+  const weight = 0.25 + rng() * 0.5; // genuine combination of both parents
   const combined = valA * weight + valB * (1 - weight);
-  const span = max - min;
-  const variation = (Math.random() - 0.5) * span * 0.08; // small +-4% bounded variation
-  const clamped = clamp(combined + variation, min, max);
+  const clamped = clamp(combined, min, max);
   return decimals === 0 ? Math.round(clamped) : Number(clamped.toFixed(decimals));
 }
 
 export function inheritGeneticProfile(
   parentA: GeneticProfile,
-  parentB: GeneticProfile
+  parentB: GeneticProfile,
+  rng: () => number = Math.random
 ): GeneticProfile {
   return {
     movementSpeed: blendTrait(
@@ -152,56 +153,64 @@ export function inheritGeneticProfile(
       parentB.movementSpeed,
       GENETIC_LIMITS.movementSpeed.min,
       GENETIC_LIMITS.movementSpeed.max,
-      3
+      3,
+      rng
     ),
     energyEfficiency: blendTrait(
       parentA.energyEfficiency,
       parentB.energyEfficiency,
       GENETIC_LIMITS.energyEfficiency.min,
       GENETIC_LIMITS.energyEfficiency.max,
-      3
+      3,
+      rng
     ),
     resourceDetectionRadius: blendTrait(
       parentA.resourceDetectionRadius,
       parentB.resourceDetectionRadius,
       GENETIC_LIMITS.resourceDetectionRadius.min,
       GENETIC_LIMITS.resourceDetectionRadius.max,
-      1
+      1,
+      rng
     ),
     explorationTendency: blendTrait(
       parentA.explorationTendency,
       parentB.explorationTendency,
       GENETIC_LIMITS.explorationTendency.min,
       GENETIC_LIMITS.explorationTendency.max,
-      3
+      3,
+      rng
     ),
     curiosity: blendTrait(
       parentA.curiosity,
       parentB.curiosity,
       GENETIC_LIMITS.curiosity.min,
       GENETIC_LIMITS.curiosity.max,
-      3
+      3,
+      rng
     ),
     environmentalTolerance: blendTrait(
       parentA.environmentalTolerance,
       parentB.environmentalTolerance,
       GENETIC_LIMITS.environmentalTolerance.min,
       GENETIC_LIMITS.environmentalTolerance.max,
-      3
+      3,
+      rng
     ),
     lifespanPotential: blendTrait(
       parentA.lifespanPotential,
       parentB.lifespanPotential,
       GENETIC_LIMITS.lifespanPotential.min,
       GENETIC_LIMITS.lifespanPotential.max,
-      0
+      0,
+      rng
     ),
     reproductionTendency: blendTrait(
       parentA.reproductionTendency,
       parentB.reproductionTendency,
       GENETIC_LIMITS.reproductionTendency.min,
       GENETIC_LIMITS.reproductionTendency.max,
-      3
+      3,
+      rng
     ),
   };
 }

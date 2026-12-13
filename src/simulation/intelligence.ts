@@ -17,43 +17,46 @@ const RESOURCE_PREFERENCES: ResourcePreference[] = [
   'Opportunist',
 ];
 
-export function createPersonalityTraits(species: SpeciesType): PersonalityTraits {
+export function createPersonalityTraits(
+  species: SpeciesType,
+  rng: () => number = Math.random
+): PersonalityTraits {
   // Independent individual variation around subtle species tendencies
   const clamp01 = (v: number) => Math.max(0.05, Math.min(0.98, Number(v.toFixed(2))));
-  const pref = RESOURCE_PREFERENCES[Math.floor(Math.random() * RESOURCE_PREFERENCES.length)];
+  const pref = RESOURCE_PREFERENCES[Math.floor(rng() * RESOURCE_PREFERENCES.length)];
 
   switch (species) {
     case 'Photovore Alpha':
       return {
-        curiosity: clamp01(0.35 + Math.random() * 0.55),
-        explorationTendency: clamp01(0.4 + Math.random() * 0.55),
-        resourcePreference: Math.random() < 0.45 ? 'Biomass' : pref,
-        movementTendency: clamp01(0.35 + Math.random() * 0.5),
-        riskTolerance: clamp01(0.1 + Math.random() * 0.5),
+        curiosity: clamp01(0.35 + rng() * 0.55),
+        explorationTendency: clamp01(0.4 + rng() * 0.55),
+        resourcePreference: rng() < 0.45 ? 'Biomass' : pref,
+        movementTendency: clamp01(0.35 + rng() * 0.5),
+        riskTolerance: clamp01(0.1 + rng() * 0.5),
       };
     case 'Omnivore Beta':
       return {
-        curiosity: clamp01(0.45 + Math.random() * 0.5),
-        explorationTendency: clamp01(0.45 + Math.random() * 0.5),
-        resourcePreference: Math.random() < 0.45 ? 'Mineral' : pref,
-        movementTendency: clamp01(0.45 + Math.random() * 0.5),
-        riskTolerance: clamp01(0.3 + Math.random() * 0.55),
+        curiosity: clamp01(0.45 + rng() * 0.5),
+        explorationTendency: clamp01(0.45 + rng() * 0.5),
+        resourcePreference: rng() < 0.45 ? 'Mineral' : pref,
+        movementTendency: clamp01(0.45 + rng() * 0.5),
+        riskTolerance: clamp01(0.3 + rng() * 0.55),
       };
     case 'Apex Carnivore':
       return {
-        curiosity: clamp01(0.3 + Math.random() * 0.55),
-        explorationTendency: clamp01(0.5 + Math.random() * 0.45),
-        resourcePreference: Math.random() < 0.45 ? 'Crystal' : pref,
-        movementTendency: clamp01(0.55 + Math.random() * 0.4),
-        riskTolerance: clamp01(0.6 + Math.random() * 0.35),
+        curiosity: clamp01(0.3 + rng() * 0.55),
+        explorationTendency: clamp01(0.5 + rng() * 0.45),
+        resourcePreference: rng() < 0.45 ? 'Crystal' : pref,
+        movementTendency: clamp01(0.55 + rng() * 0.4),
+        riskTolerance: clamp01(0.6 + rng() * 0.35),
       };
     case 'Drifter Stalker':
       return {
-        curiosity: clamp01(0.5 + Math.random() * 0.45),
-        explorationTendency: clamp01(0.25 + Math.random() * 0.55),
+        curiosity: clamp01(0.5 + rng() * 0.45),
+        explorationTendency: clamp01(0.25 + rng() * 0.55),
         resourcePreference: pref,
-        movementTendency: clamp01(0.2 + Math.random() * 0.5),
-        riskTolerance: clamp01(0.4 + Math.random() * 0.5),
+        movementTendency: clamp01(0.2 + rng() * 0.5),
+        riskTolerance: clamp01(0.4 + rng() * 0.5),
       };
   }
 }
@@ -425,7 +428,8 @@ export function applyIntelligentSteering(
   org: Organism,
   ctx: PerceptionContext,
   obstacles: Obstacle[],
-  config: SimulationConfig
+  config: SimulationConfig,
+  rng: () => number = Math.random
 ): void {
   const { curiosity, explorationTendency, movementTendency } = org.personality;
   const speedScale = 0.72 + movementTendency * 0.55; // 0.72x to 1.27x individual cruising pace
@@ -441,7 +445,7 @@ export function applyIntelligentSteering(
     targetSpeed = baseSpeed * 0.18; // Slow down smoothly while consuming
   } else if (org.state === 'RESTING') {
     targetSpeed = baseSpeed * 0.12; // Gentle idle drift
-    org.wanderAngle += (Math.random() - 0.5) * 0.08;
+    org.wanderAngle += (rng() - 0.5) * 0.08;
     desiredAngle = org.direction + Math.sin(org.wanderAngle) * 0.05;
   } else if (org.state === 'AVOIDING') {
     if (ctx.nearestPredator) {
@@ -465,7 +469,7 @@ export function applyIntelligentSteering(
     }
   } else {
     // EXPLORING: smooth personalized arcs driven by curiosity & explorationTendency
-    const arcStep = (0.14 + curiosity * 0.32) * (Math.random() - 0.5);
+    const arcStep = (0.14 + curiosity * 0.32) * (rng() - 0.5);
     org.wanderAngle += arcStep;
     const sweepAmplitude = 0.18 + curiosity * 0.28;
     desiredAngle = org.direction + Math.sin(org.wanderAngle) * sweepAmplitude;
