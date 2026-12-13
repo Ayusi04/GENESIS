@@ -308,6 +308,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <span className="text-slate-500 shrink-0">[{log.timestamp}]</span>
                 <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase shrink-0 ${
                   log.type === 'birth' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
+                  log.type === 'selection' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
+                  log.type === 'evolution' ? 'bg-purple-500/10 text-purple-400 border border-purple-500/30' :
                   log.type === 'warning' ? 'bg-red-500/10 text-red-400 border border-red-500/30' :
                   'bg-blue-500/10 text-blue-400 border border-blue-500/30'
                 }`}>

@@ -8,6 +8,8 @@ export type ResourcePreference = 'Biomass' | 'Mineral' | 'Crystal' | 'Opportunis
 
 export type MutationMode = 'none' | 'minor' | 'moderate' | 'high';
 
+export type ResourceDistributionMode = 'uniform' | 'clustered' | 'sparse';
+
 export type GeneticTraitKey =
   | 'movementSpeed'
   | 'energyEfficiency'
@@ -51,6 +53,59 @@ export interface PersonalityTraits {
   resourcePreference: ResourcePreference; // preferred nutrient node type
   movementTendency: number;    // 0 to 1: baseline cruising pace & restlessness
   riskTolerance: number;       // 0 to 1: crowding & hazard tolerance
+}
+
+export interface FitnessBreakdown {
+  overall: number;          // 0 to 100 context-dependent fitness
+  efficiencyScore: number;  // 0 to 100
+  toleranceScore: number;   // 0 to 100
+  detectionScore: number;   // 0 to 100
+  survivalScore: number;    // 0 to 100
+  reproductiveScore: number;// 0 to 100
+  contextSummary: string;
+}
+
+export interface EnvironmentContextSnapshot {
+  effectiveTemperature: number;
+  toxicity: number;
+  foodScarcity: number;        // 0 to 1
+  environmentalStability: number; // 0.1 to 1.0
+  populationDensity: number;   // 0 to 1+
+  selectionIntensity: number;  // 0 to 2.0
+  resourceDistribution: ResourceDistributionMode;
+}
+
+export interface SelectionEvent {
+  id: string;
+  organismId: string;
+  organismName: string;
+  species: SpeciesType;
+  generation: number;
+  environmentConditions: EnvironmentContextSnapshot;
+  fitnessEvaluation: number;
+  survivalOutcome: 'Survived' | 'Selected Out' | 'Thriving';
+  reproductiveOutcome: 'Reproduced' | 'No Offspring';
+  offspringCount: number;
+  cause: string;
+  tick: number;
+  timestamp: string;
+}
+
+export interface GenerationSelectionStats {
+  generation: number;
+  populationBeforeSelection: number;
+  populationAfterSelection: number;
+  deceasedCount: number;
+  survivalRate: number;          // 0 to 100%
+  reproductiveSuccessCount: number; // total offspring produced by this gen
+  reproducersCount: number;      // unique organisms in this gen that reproduced
+  reproductiveSuccessRate: number; // % of this gen that reproduced
+  averageFitness: number;        // 0 to 100
+  averageMovementSpeed: number;
+  averageEnergyEfficiency: number;
+  averageEnvironmentalTolerance: number;
+  averageDetectionRadius: number;
+  geneticDiversity: number;      // 0 to 100
 }
 
 export interface Obstacle {
@@ -150,6 +205,8 @@ export interface Organism {
   mutationCount: number;
   traits: OrganismTraits;
   personality: PersonalityTraits;
+  fitnessScore: number;            // 0 to 100 live context-dependent fitness
+  fitnessBreakdown: FitnessBreakdown;
   state: BehaviourState;
   stateTicks: number;         // ticks spent in current state
   currentActivity: string;    // live description of current autonomous action
@@ -178,6 +235,8 @@ export interface SimulationConfig {
   maxPopulation: number;
   maxResources: number;
   resourceSpawnRate: number;       // resources spawned per 100 ticks
+  foodAvailability: number;        // 0.2 to 2.0 multiplier on food abundance
+  resourceDistribution: ResourceDistributionMode; // 'uniform' | 'clustered' | 'sparse'
   reproductionProbability: number; // 0.05 to 1.0
   mutationRate: number;            // legacy/per-trait mutation probability (0 to 1)
   mutationProbability: number;     // 0 to 1 per-trait mutation probability
@@ -185,6 +244,10 @@ export interface SimulationConfig {
   mutationMode: MutationMode;      // 'none' | 'minor' | 'moderate' | 'high'
   randomSeed: string;              // optional seed for reproducible experiments
   temperature: number;             // 10 to 45 C
+  temperatureVariation: number;    // 0 to 15 C oscillation amplitude
+  environmentalStability: number;  // 0.1 to 1.0 (1.0 = highly stable)
+  populationDensityLimit: number;  // 0.3 to 2.0 crowding sensitivity multiplier
+  selectionIntensity: number;      // 0.0 to 2.0 natural selection pressure intensity
   toxicity: number;                // 0 to 100 %
   gravity: number;                 // 0 to 2
   dayNightCycle: boolean;
@@ -209,6 +272,15 @@ export interface SimulationStats {
   geneticDiversityIndex: number; // 0 to 100 independent of survival
   averageGeneticTraits: GeneticProfile;
   baselineGeneticTraits: GeneticProfile;
+  // Phase 6 Natural Selection Telemetry
+  effectiveTemperature: number;
+  foodScarcityIndex: number;       // 0 to 100%
+  populationDensityRatio: number;  // 0 to 100%
+  environmentalStress: number;     // 0 to 100%
+  averageFitness: number;          // 0 to 100
+  overallSurvivalRate: number;     // 0 to 100%
+  reproductiveSuccessRate: number; // % of created/mature organisms that reproduced
+  generationSelection: GenerationSelectionStats[];
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;
@@ -223,6 +295,12 @@ export interface SimulationStats {
     births: number;
     mutations: number;
     diversity: number;
+    averageFitness: number;
+    survivalRate: number;
+    avgMovementSpeed: number;
+    avgEnergyEfficiency: number;
+    avgEnvironmentalTolerance: number;
+    avgDetectionRadius: number;
     species: Record<SpeciesType, number>;
   }[];
 }
@@ -231,7 +309,7 @@ export interface SimulationLog {
   id: string;
   timestamp: string;
   timeStep: number;
-  type: 'birth' | 'death' | 'evolution' | 'milestone' | 'warning';
+  type: 'birth' | 'death' | 'evolution' | 'selection' | 'milestone' | 'warning';
   message: string;
 }
 

@@ -779,14 +779,47 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
                     <div className="text-xs font-bold text-white mt-0.5">{selectedOrganism.speed.toFixed(2)} u/t</div>
                   </div>
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                    <div className="text-slate-500 text-[10px]">Birth Info</div>
-                    <div className="text-[11px] font-bold text-white mt-0.5">
-                      Tick #{selectedOrganism.birthTick}
+                    <div className="text-slate-500 text-[10px]">Context Fitness</div>
+                    <div className="text-xs font-bold text-cyan-400 mt-0.5">
+                      {selectedOrganism.fitnessScore} / 100
                     </div>
                   </div>
                   <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                     <div className="text-slate-500 text-[10px]">Offspring</div>
                     <div className="text-xs font-bold text-emerald-400 mt-0.5">{selectedOrganism.offspringCount}</div>
+                  </div>
+                </div>
+
+                {/* Context-Dependent Fitness Breakdown */}
+                <div className="bg-[#090d16] border border-cyan-500/25 rounded-xl p-2.5 space-y-1.5">
+                  <div className="flex justify-between text-[10px] font-mono">
+                    <span className="text-cyan-300 font-bold">FITNESS EVALUATION</span>
+                    <span className="text-slate-400">Tick #{selectedOrganism.birthTick}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 leading-snug">
+                    {selectedOrganism.fitnessBreakdown.contextSummary}
+                  </div>
+                  <div className="grid grid-cols-5 gap-1 pt-1 text-center text-[9px] font-mono">
+                    <div className="bg-[#0e1526] rounded p-1">
+                      <div className="text-slate-500">Eff</div>
+                      <div className="text-emerald-300 font-bold">{selectedOrganism.fitnessBreakdown.efficiencyScore}</div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1">
+                      <div className="text-slate-500">Tol</div>
+                      <div className="text-cyan-300 font-bold">{selectedOrganism.fitnessBreakdown.toleranceScore}</div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1">
+                      <div className="text-slate-500">Det</div>
+                      <div className="text-blue-300 font-bold">{selectedOrganism.fitnessBreakdown.detectionScore}</div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1">
+                      <div className="text-slate-500">Surv</div>
+                      <div className="text-white font-bold">{selectedOrganism.fitnessBreakdown.survivalScore}</div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1">
+                      <div className="text-slate-500">Rep</div>
+                      <div className="text-purple-300 font-bold">{selectedOrganism.fitnessBreakdown.reproductiveScore}</div>
+                    </div>
                   </div>
                 </div>
               </div>

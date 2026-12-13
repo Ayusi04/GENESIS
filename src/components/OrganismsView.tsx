@@ -151,12 +151,12 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                       <div className="text-white font-bold mt-0.5">{org.age}</div>
                     </div>
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                      <div className="text-slate-500 text-[10px]">Food</div>
-                      <div className="text-white font-bold mt-0.5">{org.foodEaten}</div>
+                      <div className="text-slate-500 text-[10px]">Fitness</div>
+                      <div className="text-cyan-400 font-bold mt-0.5">{org.fitnessScore}</div>
                     </div>
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                      <div className="text-slate-500 text-[10px]">Curiosity</div>
-                      <div className="text-white font-bold mt-0.5">{Math.round(org.personality.curiosity * 100)}%</div>
+                      <div className="text-slate-500 text-[10px]">Food</div>
+                      <div className="text-white font-bold mt-0.5">{org.foodEaten}</div>
                     </div>
                   </div>
                 </div>

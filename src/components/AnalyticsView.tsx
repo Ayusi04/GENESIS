@@ -4,12 +4,14 @@ import {
   GeneticTraitKey,
   MutationEvent,
   Organism,
+  SelectionEvent,
   SimulationStats,
 } from '../types/simulation';
 import {
   ALL_GENETIC_TRAITS,
   GENETIC_TRAIT_META,
 } from '../simulation/mutation';
+import { GENETIC_LIMITS } from '../simulation/genetics';
 import {
   Activity,
   BarChart3,
@@ -17,7 +19,9 @@ import {
   GitBranch,
   History,
   Microscope,
+  ShieldAlert,
   Sparkles,
+  TrendingUp,
   Users,
   Zap,
 } from 'lucide-react';
@@ -26,6 +30,7 @@ interface AnalyticsViewProps {
   stats: SimulationStats;
   birthHistory: BirthRecord[];
   mutationHistory: MutationEvent[];
+  selectionHistory: SelectionEvent[];
   organisms: Organism[];
 }
 
@@ -41,14 +46,22 @@ function formatTraitVal(key: GeneticTraitKey, val: number): string {
   return `${val.toFixed(meta.decimals)}${meta.unit ? meta.unit : ''}`;
 }
 
+function normalizeTrait(val: number, min: number, max: number): number {
+  if (max <= min) return 0;
+  return Math.max(0, Math.min(1, (val - min) / (max - min)));
+}
+
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   stats,
   birthHistory,
   mutationHistory,
+  selectionHistory,
   organisms,
 }) => {
   const [selectedBirthId, setSelectedBirthId] = useState<string | null>(null);
   const [selectedMutationId, setSelectedMutationId] = useState<string | null>(null);
+  const [selectedSelectionId, setSelectedSelectionId] = useState<string | null>(null);
+  const [selectionFilter, setSelectionFilter] = useState<'all' | 'Selected Out' | 'Reproduced' | 'Survived'>('all');
   const [histTraitGroup, setHistTraitGroup] = useState<'core' | 'behavioral'>('core');
 
   const history = stats.history || [];
@@ -73,6 +86,29 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     }
   }, [mutationHistory, selectedMutationId]);
 
+  const filteredSelectionHistory = useMemo(() => {
+    if (selectionFilter === 'all') return selectionHistory;
+    if (selectionFilter === 'Reproduced') {
+      return selectionHistory.filter((s) => s.reproductiveOutcome === 'Reproduced');
+    }
+    if (selectionFilter === 'Survived') {
+      return selectionHistory.filter(
+        (s) => s.survivalOutcome === 'Survived' || s.survivalOutcome === 'Thriving'
+      );
+    }
+    return selectionHistory.filter((s) => s.survivalOutcome === 'Selected Out');
+  }, [selectionHistory, selectionFilter]);
+
+  useEffect(() => {
+    if (filteredSelectionHistory.length === 0) {
+      setSelectedSelectionId(null);
+      return;
+    }
+    if (!selectedSelectionId || !filteredSelectionHistory.some((s) => s.id === selectedSelectionId)) {
+      setSelectedSelectionId(filteredSelectionHistory[0].id);
+    }
+  }, [filteredSelectionHistory, selectedSelectionId]);
+
   const selectedBirth = useMemo(
     () => birthHistory.find((b) => b.id === selectedBirthId) ?? birthHistory[0] ?? null,
     [birthHistory, selectedBirthId]
@@ -81,6 +117,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const selectedMutation = useMemo(
     () => mutationHistory.find((m) => m.id === selectedMutationId) ?? mutationHistory[0] ?? null,
     [mutationHistory, selectedMutationId]
+  );
+
+  const selectedSelectionEvent = useMemo(
+    () =>
+      filteredSelectionHistory.find((s) => s.id === selectedSelectionId) ??
+      filteredSelectionHistory[0] ??
+      null,
+    [filteredSelectionHistory, selectedSelectionId]
   );
 
   const chartWidth = 700;
@@ -118,6 +162,75 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     .map((h, i) => {
       const x = (i / Math.max(1, history.length - 1)) * chartWidth;
       const y = chartHeight - ((h.diversity ?? 0) / 100) * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  // Phase 6: Genetic trajectory series normalized to 0..1 across trait limits
+  const speedTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const norm = normalizeTrait(
+        h.avgMovementSpeed ?? stats.averageGeneticTraits.movementSpeed,
+        GENETIC_LIMITS.movementSpeed.min,
+        GENETIC_LIMITS.movementSpeed.max
+      );
+      const y = chartHeight - norm * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const effTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const norm = normalizeTrait(
+        h.avgEnergyEfficiency ?? stats.averageGeneticTraits.energyEfficiency,
+        GENETIC_LIMITS.energyEfficiency.min,
+        GENETIC_LIMITS.energyEfficiency.max
+      );
+      const y = chartHeight - norm * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const tolTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const norm = normalizeTrait(
+        h.avgEnvironmentalTolerance ?? stats.averageGeneticTraits.environmentalTolerance,
+        GENETIC_LIMITS.environmentalTolerance.min,
+        GENETIC_LIMITS.environmentalTolerance.max
+      );
+      const y = chartHeight - norm * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const detTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const norm = normalizeTrait(
+        h.avgDetectionRadius ?? stats.averageGeneticTraits.resourceDetectionRadius,
+        GENETIC_LIMITS.resourceDetectionRadius.min,
+        GENETIC_LIMITS.resourceDetectionRadius.max
+      );
+      const y = chartHeight - norm * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const fitnessTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const y = chartHeight - ((h.averageFitness ?? 50) / 100) * (chartHeight - 30) - 15;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const survivalTrendPoints = history
+    .map((h, i) => {
+      const x = (i / Math.max(1, history.length - 1)) * chartWidth;
+      const y = chartHeight - ((h.survivalRate ?? 100) / 100) * (chartHeight - 30) - 15;
       return `${x},${y}`;
     })
     .join(' ');
@@ -227,17 +340,27 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono mb-2">
             <BarChart3 className="w-3.5 h-3.5" />
-            TELEMETRY, INHERITANCE & MUTATION ANALYTICS
+            TELEMETRY, MUTATION & NATURAL SELECTION ANALYTICS
           </div>
-          <h1 className="text-2xl font-bold text-white">Ecosystem & Genetic Analytics</h1>
+          <h1 className="text-2xl font-bold text-white">Ecosystem & Evolutionary Analytics</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Live simulation telemetry tracking population dynamics, genetic inheritance, and per-trait mutation profiles.
+            Live simulation telemetry tracking environmental pressures, context-dependent fitness, generational selection, and trait shifts.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 bg-[#090d16] border border-[#1e293b] px-4 py-2.5 rounded-xl font-mono text-xs">
-          <span className="text-slate-400">Elapsed Ticks:</span>
-          <span className="text-emerald-400 font-bold">#{stats.timeStep}</span>
+        <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+          <div className="bg-[#090d16] border border-[#1e293b] px-3.5 py-2 rounded-xl">
+            <span className="text-slate-400">Temp: </span>
+            <span className="text-cyan-400 font-bold">{stats.effectiveTemperature}°C</span>
+          </div>
+          <div className="bg-[#090d16] border border-[#1e293b] px-3.5 py-2 rounded-xl">
+            <span className="text-slate-400">Scarcity: </span>
+            <span className="text-amber-400 font-bold">{stats.foodScarcityIndex}%</span>
+          </div>
+          <div className="bg-[#090d16] border border-[#1e293b] px-3.5 py-2 rounded-xl">
+            <span className="text-slate-400">Tick: </span>
+            <span className="text-emerald-400 font-bold">#{stats.timeStep}</span>
+          </div>
         </div>
       </div>
 
@@ -283,6 +406,62 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <div className="text-[11px] font-mono text-slate-400">Resources</div>
           <div className="text-2xl font-bold font-mono text-white">{stats.totalResources}</div>
           <div className="text-[10px] text-blue-400 font-mono">Health: {stats.ecosystemHealth}%</div>
+        </div>
+      </div>
+
+      {/* Phase 6: Natural Selection KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#0e1526] border border-cyan-500/30 rounded-2xl p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-cyan-300">
+            <span>AVERAGE CONTEXT FITNESS</span>
+            <TrendingUp className="w-4 h-4 text-cyan-400" />
+          </div>
+          <div className="text-3xl font-bold font-mono text-white">
+            {stats.averageFitness}
+            <span className="text-sm text-slate-500"> / 100</span>
+          </div>
+          <div className="text-[10px] font-mono text-slate-400">
+            Evaluated against live habitat pressures
+          </div>
+        </div>
+
+        <div className="bg-[#0e1526] border border-emerald-500/30 rounded-2xl p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-emerald-300">
+            <span>OVERALL SURVIVAL RATE</span>
+            <Users className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="text-3xl font-bold font-mono text-emerald-400">
+            {stats.overallSurvivalRate}%
+          </div>
+          <div className="text-[10px] font-mono text-slate-400">
+            {stats.totalPopulation} surviving of {stats.totalCreated} total
+          </div>
+        </div>
+
+        <div className="bg-[#0e1526] border border-blue-500/30 rounded-2xl p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-blue-300">
+            <span>REPRODUCTIVE SUCCESS</span>
+            <Sparkles className="w-4 h-4 text-blue-400" />
+          </div>
+          <div className="text-3xl font-bold font-mono text-blue-300">
+            {stats.reproductiveSuccessRate}%
+          </div>
+          <div className="text-[10px] font-mono text-slate-400">
+            Share of specimens producing offspring
+          </div>
+        </div>
+
+        <div className="bg-[#0e1526] border border-amber-500/30 rounded-2xl p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-amber-300">
+            <span>ENVIRONMENTAL STRESS</span>
+            <ShieldAlert className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="text-3xl font-bold font-mono text-amber-300">
+            {stats.environmentalStress}%
+          </div>
+          <div className="text-[10px] font-mono text-slate-400">
+            Density: {stats.populationDensityRatio}% • Scarcity: {stats.foodScarcityIndex}%
+          </div>
         </div>
       </div>
 
@@ -335,6 +514,176 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <div className="text-[10px] font-mono text-slate-400">
             Normalized dispersion across 8 traits
           </div>
+        </div>
+      </div>
+
+      {/* Phase 6: Generational Selection Table */}
+      <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400" />
+              Generational Selection & Survival Dynamics
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Tracks population before vs. after selection, survival rate, reproductive success, and trait composition per generation.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-400">
+            {stats.generationSelection.length} generations tracked
+          </span>
+        </div>
+
+        {stats.generationSelection.length === 0 ? (
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-6 text-center text-xs font-mono text-slate-500">
+            No generation selection records available.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs font-mono">
+              <thead>
+                <tr className="text-slate-500 border-b border-[#1e293b] text-left">
+                  <th className="py-2.5 pr-3">Gen</th>
+                  <th className="py-2.5 pr-3">Before Sel.</th>
+                  <th className="py-2.5 pr-3">After Sel.</th>
+                  <th className="py-2.5 pr-3">Survival Rate</th>
+                  <th className="py-2.5 pr-3">Repro Success</th>
+                  <th className="py-2.5 pr-3">Avg Fitness</th>
+                  <th className="py-2.5 pr-3">Avg Speed</th>
+                  <th className="py-2.5 pr-3">Avg Eff.</th>
+                  <th className="py-2.5 pr-3">Avg Tol.</th>
+                  <th className="py-2.5 text-right">Avg Detect</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1e293b]/60">
+                {stats.generationSelection.map((g) => (
+                  <tr key={g.generation} className="hover:bg-slate-800/30">
+                    <td className="py-2.5 pr-3 font-bold text-white">
+                      Gen #{g.generation} {g.generation === 0 ? '(F0)' : ''}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-300">{g.populationBeforeSelection}</td>
+                    <td className="py-2.5 pr-3 text-emerald-400 font-bold">{g.populationAfterSelection}</td>
+                    <td className="py-2.5 pr-3">
+                      <span
+                        className={`font-semibold ${
+                          g.survivalRate >= 70
+                            ? 'text-emerald-400'
+                            : g.survivalRate >= 40
+                            ? 'text-amber-400'
+                            : 'text-red-400'
+                        }`}
+                      >
+                        {g.survivalRate}%
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3 text-blue-300">
+                      {g.reproductiveSuccessCount} births ({g.reproductiveSuccessRate}%)
+                    </td>
+                    <td className="py-2.5 pr-3 text-cyan-300 font-bold">
+                      {g.populationAfterSelection > 0 ? `${g.averageFitness}/100` : '—'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-300">
+                      {g.populationAfterSelection > 0 ? g.averageMovementSpeed.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-300">
+                      {g.populationAfterSelection > 0 ? g.averageEnergyEfficiency.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-300">
+                      {g.populationAfterSelection > 0
+                        ? `${Math.round(g.averageEnvironmentalTolerance * 100)}%`
+                        : '—'}
+                    </td>
+                    <td className="py-2.5 text-right text-slate-300">
+                      {g.populationAfterSelection > 0 ? `${Math.round(g.averageDetectionRadius)}px` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Phase 6: Genetic Evolution Over Time & Fitness/Survival Trajectory */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Dna className="w-4 h-4 text-emerald-400" />
+              Genetic Trait Trajectory Over Time
+            </h2>
+            <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-mono">
+              <span className="flex items-center gap-1 text-emerald-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" /> Speed
+              </span>
+              <span className="flex items-center gap-1 text-cyan-400">
+                <span className="w-2 h-2 rounded-full bg-cyan-400" /> Efficiency
+              </span>
+              <span className="flex items-center gap-1 text-amber-400">
+                <span className="w-2 h-2 rounded-full bg-amber-400" /> Tolerance
+              </span>
+              <span className="flex items-center gap-1 text-purple-400">
+                <span className="w-2 h-2 rounded-full bg-purple-400" /> Detection
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 overflow-x-auto">
+            {history.length < 2 ? (
+              <div className="h-52 flex items-center justify-center text-xs font-mono text-slate-500">
+                Collecting trait evolution telemetry...
+              </div>
+            ) : (
+              <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-52 overflow-visible">
+                <line x1="0" y1="30" x2={chartWidth} y2="30" stroke="#1e293b" strokeDasharray="4 4" />
+                <line x1="0" y1={chartHeight / 2} x2={chartWidth} y2={chartHeight / 2} stroke="#1e293b" strokeDasharray="4 4" />
+                <line x1="0" y1={chartHeight - 30} x2={chartWidth} y2={chartHeight - 30} stroke="#1e293b" strokeDasharray="4 4" />
+                <polyline fill="none" stroke="#10b981" strokeWidth="2.2" points={speedTrendPoints} />
+                <polyline fill="none" stroke="#06b6d4" strokeWidth="2.2" points={effTrendPoints} />
+                <polyline fill="none" stroke="#f59e0b" strokeWidth="2.2" points={tolTrendPoints} />
+                <polyline fill="none" stroke="#a855f7" strokeWidth="2.2" points={detTrendPoints} />
+              </svg>
+            )}
+          </div>
+          <p className="text-[11px] font-mono text-slate-400">
+            Normalized to valid trait ranges (0%–100% span) to reveal directional shifts under active selection pressures.
+          </p>
+        </div>
+
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-cyan-400" />
+              Population Fitness & Survival Trajectory
+            </h2>
+            <div className="flex items-center gap-3 text-[10px] font-mono">
+              <span className="flex items-center gap-1 text-cyan-400">
+                <span className="w-2 h-2 rounded-full bg-cyan-400" /> Avg Fitness
+              </span>
+              <span className="flex items-center gap-1 text-emerald-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" /> Survival Rate
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 overflow-x-auto">
+            {history.length < 2 ? (
+              <div className="h-52 flex items-center justify-center text-xs font-mono text-slate-500">
+                Collecting selection fitness telemetry...
+              </div>
+            ) : (
+              <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-52 overflow-visible">
+                <line x1="0" y1="30" x2={chartWidth} y2="30" stroke="#1e293b" strokeDasharray="4 4" />
+                <line x1="0" y1={chartHeight / 2} x2={chartWidth} y2={chartHeight / 2} stroke="#1e293b" strokeDasharray="4 4" />
+                <line x1="0" y1={chartHeight - 30} x2={chartWidth} y2={chartHeight - 30} stroke="#1e293b" strokeDasharray="4 4" />
+                <polyline fill="none" stroke="#10b981" strokeWidth="2.2" strokeDasharray="5 3" points={survivalTrendPoints} />
+                <polyline fill="none" stroke="#06b6d4" strokeWidth="2.5" points={fitnessTrendPoints} />
+              </svg>
+            )}
+          </div>
+          <p className="text-[11px] font-mono text-slate-400">
+            Tracks mean context fitness (solid cyan) and cumulative cohort survival rate (dashed emerald).
+          </p>
         </div>
       </div>
 
@@ -583,7 +932,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
       {/* Generational Distribution & Average Genetic Traits */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Population by Generation */}
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -622,7 +970,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
 
-        {/* Average Genetic Traits vs Baseline */}
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -664,6 +1011,181 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             </table>
           </div>
         </div>
+      </div>
+
+      {/* Phase 6: Selection History Log & Individual Event Inspector */}
+      <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400" />
+              Natural Selection History & Event Inspector
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Inspect recorded survival outcomes, reproductive events, environmental snapshots, and fitness evaluations.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 bg-[#090d16] p-1 rounded-xl border border-[#1e293b] font-mono text-xs">
+            {(['all', 'Selected Out', 'Reproduced', 'Survived'] as const).map((filter) => (
+              <button
+                key={filter}
+                onClick={() => setSelectionFilter(filter)}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  selectionFilter === filter
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {filter === 'all' ? `All (${selectionHistory.length})` : filter}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredSelectionHistory.length === 0 ? (
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-8 text-center text-xs font-mono text-slate-500">
+            No matching selection events recorded yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 bg-[#090d16] border border-[#1e293b] rounded-xl overflow-hidden">
+              <div className="max-h-80 overflow-y-auto">
+                <table className="w-full text-xs font-mono">
+                  <thead className="sticky top-0 bg-[#0d1424] border-b border-[#1e293b]">
+                    <tr className="text-slate-500 text-left">
+                      <th className="py-2.5 px-3">Tick</th>
+                      <th className="py-2.5 px-3">Organism</th>
+                      <th className="py-2.5 px-3">Fitness</th>
+                      <th className="py-2.5 px-3">Survival</th>
+                      <th className="py-2.5 px-3 text-right">Reproduction</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1e293b]/60">
+                    {filteredSelectionHistory.map((ev) => {
+                      const isSelected = selectedSelectionEvent?.id === ev.id;
+                      return (
+                        <tr
+                          key={ev.id}
+                          onClick={() => setSelectedSelectionId(ev.id)}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected ? 'bg-amber-500/15' : 'hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <td className="py-2 px-3 text-slate-400">#{ev.tick}</td>
+                          <td className="py-2 px-3">
+                            <span className="text-white font-semibold">{ev.organismName}</span>{' '}
+                            <span className="text-slate-500">(G{ev.generation})</span>
+                          </td>
+                          <td className="py-2 px-3 text-cyan-300 font-bold">
+                            {ev.fitnessEvaluation}/100
+                          </td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={
+                                ev.survivalOutcome === 'Selected Out'
+                                  ? 'text-red-400 font-semibold'
+                                  : ev.survivalOutcome === 'Thriving'
+                                  ? 'text-emerald-400 font-semibold'
+                                  : 'text-cyan-300'
+                              }
+                            >
+                              {ev.survivalOutcome}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <span
+                              className={
+                                ev.reproductiveOutcome === 'Reproduced'
+                                  ? 'text-emerald-400'
+                                  : 'text-slate-500'
+                              }
+                            >
+                              {ev.reproductiveOutcome}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {selectedSelectionEvent && (
+              <div className="bg-[#090d16] border border-amber-500/30 rounded-xl p-4 space-y-3 font-mono text-xs">
+                <div className="flex items-center justify-between border-b border-[#1e293b] pb-2.5">
+                  <span className="text-amber-300 font-bold">SELECTION INSPECTOR</span>
+                  <span className="text-[10px] text-slate-400">{selectedSelectionEvent.timestamp}</span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Organism ID:</span>
+                    <span className="text-slate-300">{selectedSelectionEvent.organismId}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Specimen:</span>
+                    <span className="text-white font-semibold">
+                      {selectedSelectionEvent.organismName} (Gen #{selectedSelectionEvent.generation})
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Fitness Eval:</span>
+                    <span className="text-cyan-400 font-bold">
+                      {selectedSelectionEvent.fitnessEvaluation} / 100
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Survival Outcome:</span>
+                    <span
+                      className={
+                        selectedSelectionEvent.survivalOutcome === 'Selected Out'
+                          ? 'text-red-400 font-bold'
+                          : 'text-emerald-400 font-bold'
+                      }
+                    >
+                      {selectedSelectionEvent.survivalOutcome}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Reproductive:</span>
+                    <span className="text-blue-300">
+                      {selectedSelectionEvent.reproductiveOutcome} ({selectedSelectionEvent.offspringCount})
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-[#0e1526] border border-[#1e293b] rounded-lg p-3 space-y-1">
+                  <div className="text-[10px] text-slate-500 uppercase">Environmental Snapshot</div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-400">Temp / Toxicity:</span>
+                    <span className="text-white">
+                      {selectedSelectionEvent.environmentConditions.effectiveTemperature}°C /{' '}
+                      {selectedSelectionEvent.environmentConditions.toxicity}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-400">Scarcity / Density:</span>
+                    <span className="text-white">
+                      {Math.round(selectedSelectionEvent.environmentConditions.foodScarcity * 100)}% /{' '}
+                      {Math.round(selectedSelectionEvent.environmentConditions.populationDensity * 100)}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-400">Stability / Intensity:</span>
+                    <span className="text-white">
+                      {Math.round(selectedSelectionEvent.environmentConditions.environmentalStability * 100)}% /{' '}
+                      {selectedSelectionEvent.environmentConditions.selectionIntensity.toFixed(1)}x
+                    </span>
+                  </div>
+                  <div className="pt-1 border-t border-[#1e293b] text-[10px] text-amber-300">
+                    Cause: {selectedSelectionEvent.cause}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Genetic Comparison Interface: Parents vs Inherited vs Offspring */}
@@ -809,7 +1331,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Scrollable Event Table */}
             <div className="lg:col-span-2 bg-[#090d16] border border-[#1e293b] rounded-xl overflow-hidden">
               <div className="max-h-80 overflow-y-auto">
                 <table className="w-full text-xs font-mono">
@@ -862,7 +1383,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </div>
             </div>
 
-            {/* Individual Mutation Event Inspector */}
             {selectedMutation && (
               <div className="bg-[#090d16] border border-purple-500/30 rounded-xl p-4 space-y-3 font-mono text-xs">
                 <div className="flex items-center justify-between border-b border-[#1e293b] pb-2.5">

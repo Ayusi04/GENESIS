@@ -48,6 +48,11 @@ export default function App() {
     setConfigState(controller.getConfig());
   }, [controller]);
 
+  const handleRestoreDefaults = useCallback(() => {
+    controller.restoreDefaultConditions();
+    setConfigState(controller.getConfig());
+  }, [controller]);
+
   const handleLoadPreset = useCallback(
     (presetName: string) => {
       controller.loadPreset(presetName);
@@ -131,6 +136,7 @@ export default function App() {
             config={config}
             setConfig={setConfig}
             onReset={handleReset}
+            onRestoreDefaults={handleRestoreDefaults}
             onLoadPreset={handleLoadPreset}
           />
         )}
@@ -140,6 +146,7 @@ export default function App() {
             stats={snapshot.stats}
             birthHistory={snapshot.birthHistory}
             mutationHistory={snapshot.mutationHistory}
+            selectionHistory={snapshot.selectionHistory}
             organisms={snapshot.organisms}
           />
         )}

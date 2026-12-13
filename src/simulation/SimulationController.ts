@@ -3,6 +3,7 @@ import {
   LineageNode,
   MutationEvent,
   Organism,
+  SelectionEvent,
   SimulationConfig,
   SimulationLog,
   SimulationStats,
@@ -16,12 +17,14 @@ import {
   spawnResource,
   stepSimulation,
 } from './engine';
+import { evaluateOrganismFitness } from './selection';
 
 export interface SimulationUISnapshot {
   stats: SimulationStats;
   logs: SimulationLog[];
   birthHistory: BirthRecord[];
   mutationHistory: MutationEvent[];
+  selectionHistory: SelectionEvent[];
   lineageMap: Record<string, LineageNode>;
   organisms: Organism[];
   selectedOrganism: Organism | null;
@@ -58,6 +61,27 @@ export function loadSavedConfig(): SimulationConfig {
             : defaults.mutationStrength,
         mutationMode: parsed.mutationMode ?? defaults.mutationMode,
         randomSeed: typeof parsed.randomSeed === 'string' ? parsed.randomSeed : defaults.randomSeed,
+        foodAvailability:
+          typeof parsed.foodAvailability === 'number'
+            ? parsed.foodAvailability
+            : defaults.foodAvailability,
+        resourceDistribution: parsed.resourceDistribution ?? defaults.resourceDistribution,
+        temperatureVariation:
+          typeof parsed.temperatureVariation === 'number'
+            ? parsed.temperatureVariation
+            : defaults.temperatureVariation,
+        environmentalStability:
+          typeof parsed.environmentalStability === 'number'
+            ? parsed.environmentalStability
+            : defaults.environmentalStability,
+        populationDensityLimit:
+          typeof parsed.populationDensityLimit === 'number'
+            ? parsed.populationDensityLimit
+            : defaults.populationDensityLimit,
+        selectionIntensity:
+          typeof parsed.selectionIntensity === 'number'
+            ? parsed.selectionIntensity
+            : defaults.selectionIntensity,
       };
     }
   } catch {
@@ -180,14 +204,25 @@ export class SimulationController {
     this.emitUISnapshot();
   }
 
+  public restoreDefaultConditions(): void {
+    const defaults = createDefaultConfig();
+    this.reset(defaults);
+  }
+
   public loadPreset(presetName: string): void {
     let nextConfig = { ...this.config };
     if (presetName === 'primordial') {
       nextConfig = {
         ...nextConfig,
         temperature: 22,
+        temperatureVariation: 1,
+        environmentalStability: 0.95,
         toxicity: 0,
         gravity: 1.0,
+        foodAvailability: 1.5,
+        resourceDistribution: 'uniform',
+        populationDensityLimit: 0.8,
+        selectionIntensity: 0.6,
         initialOrganisms: 65,
         initialResources: 120,
         resourceSpawnRate: 85,
@@ -198,8 +233,14 @@ export class SimulationController {
       nextConfig = {
         ...nextConfig,
         temperature: 24,
+        temperatureVariation: 3,
+        environmentalStability: 0.8,
         toxicity: 5,
         gravity: 1.0,
+        foodAvailability: 1.0,
+        resourceDistribution: 'clustered',
+        populationDensityLimit: 1.1,
+        selectionIntensity: 1.1,
         initialOrganisms: 70,
         initialResources: 95,
         resourceSpawnRate: 65,
@@ -210,8 +251,14 @@ export class SimulationController {
       nextConfig = {
         ...nextConfig,
         temperature: 38,
+        temperatureVariation: 8,
+        environmentalStability: 0.45,
         toxicity: 65,
         gravity: 1.3,
+        foodAvailability: 0.5,
+        resourceDistribution: 'sparse',
+        populationDensityLimit: 1.4,
+        selectionIntensity: 1.6,
         initialOrganisms: 45,
         initialResources: 45,
         resourceSpawnRate: 35,
@@ -246,7 +293,12 @@ export class SimulationController {
       null,
       this.runtime.stats.timeStep
     );
+    const fb = evaluateOrganismFitness(newOrg, this.runtime.currentEnvironment, this.config);
+    newOrg.fitnessBreakdown = fb;
+    newOrg.fitnessScore = fb.overall;
     this.runtime.organisms.push(newOrg);
+    const genTracker = this.runtime.generationTrackers.get(0);
+    if (genTracker) genTracker.beforeCount += 1;
     this.runtime.lineageMap.set(newOrg.id, {
       id: newOrg.id,
       name: newOrg.name,
@@ -324,6 +376,7 @@ export class SimulationController {
         generationBreakdown: { ...this.runtime.stats.generationBreakdown },
         mutationsByTrait: { ...this.runtime.stats.mutationsByTrait },
         mutationsPerGeneration: { ...this.runtime.stats.mutationsPerGeneration },
+        generationSelection: this.runtime.stats.generationSelection.map(g => ({ ...g })),
         averageGeneticTraits: { ...this.runtime.stats.averageGeneticTraits },
         baselineGeneticTraits: { ...this.runtime.stats.baselineGeneticTraits },
         history: [...this.runtime.stats.history],
@@ -331,12 +384,14 @@ export class SimulationController {
       logs: [...this.runtime.logs],
       birthHistory: [...this.runtime.birthHistory],
       mutationHistory: [...this.runtime.mutationHistory],
+      selectionHistory: [...this.runtime.selectionHistory],
       lineageMap: lineageObj,
       organisms: this.runtime.organisms.map(o => ({
         ...o,
         personality: { ...o.personality },
         geneticProfile: { ...o.geneticProfile },
         inheritedProfile: { ...o.inheritedProfile },
+        fitnessBreakdown: { ...o.fitnessBreakdown },
         mutatedTraits: [...o.mutatedTraits],
         offspringIds: [...o.offspringIds],
       })),
@@ -348,6 +403,7 @@ export class SimulationController {
             personality: { ...selectedRaw.personality },
             geneticProfile: { ...selectedRaw.geneticProfile },
             inheritedProfile: { ...selectedRaw.inheritedProfile },
+            fitnessBreakdown: { ...selectedRaw.fitnessBreakdown },
             mutatedTraits: [...selectedRaw.mutatedTraits],
             offspringIds: [...selectedRaw.offspringIds],
           }

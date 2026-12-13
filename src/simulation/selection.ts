@@ -1,0 +1,331 @@
+import {
+  EnvironmentContextSnapshot,
+  FitnessBreakdown,
+  Organism,
+  SelectionEvent,
+  SimulationConfig,
+} from '../types/simulation';
+import { GENETIC_LIMITS } from './genetics';
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function clamp01(v: number): number {
+  return clamp(v, 0, 1);
+}
+
+let selectionEventCounter = 0;
+
+export function resetSelectionCounter(): void {
+  selectionEventCounter = 0;
+}
+
+export function computeEnvironmentContext(
+  config: SimulationConfig,
+  populationCount: number,
+  resourceCount: number,
+  tick: number,
+  rng: () => number = Math.random
+): EnvironmentContextSnapshot {
+  // Temperature variation: smooth seasonal wave + instability perturbation
+  const stability = clamp(config.environmentalStability, 0.1, 1.0);
+  const instability = 1 - stability;
+  const seasonalWave = Math.sin(tick * 0.025) * config.temperatureVariation;
+  const instabilityJitter =
+    instability > 0.05 ? (rng() - 0.5) * config.temperatureVariation * instability * 1.15 : 0;
+  const effectiveTemperature = Number(
+    clamp(config.temperature + seasonalWave + instabilityJitter, -5, 60).toFixed(1)
+  );
+
+  // Food scarcity: depends on resources per organism, foodAvailability multiplier, and distribution
+  const distFactor =
+    config.resourceDistribution === 'sparse'
+      ? 0.82
+      : config.resourceDistribution === 'clustered'
+      ? 0.94
+      : 1.05;
+  const idealResources = Math.max(12, populationCount * 2.1);
+  const supplyRatio = (resourceCount / idealResources) * config.foodAvailability * distFactor;
+  const foodScarcity = Number(clamp01(1 - supplyRatio * 0.72).toFixed(3));
+
+  // Population density ratio adjusted by crowding sensitivity
+  const rawDensity = populationCount / Math.max(1, config.maxPopulation);
+  const populationDensity = Number(clamp(rawDensity * config.populationDensityLimit, 0, 2.0).toFixed(3));
+
+  return {
+    effectiveTemperature,
+    toxicity: config.toxicity,
+    foodScarcity,
+    environmentalStability: stability,
+    populationDensity,
+    selectionIntensity: config.selectionIntensity,
+    resourceDistribution: config.resourceDistribution,
+  };
+}
+
+export function computeEnvironmentalStressPercent(
+  env: EnvironmentContextSnapshot,
+  config: SimulationConfig
+): number {
+  const tempStress = clamp01(Math.abs(env.effectiveTemperature - 22) / 22);
+  const toxStress = clamp01(env.toxicity / 100);
+  const gravStress = clamp01(Math.abs(config.gravity - 1.0) / 1.0);
+  const scarcityStress = env.foodScarcity;
+  const densityStress = clamp01(Math.max(0, env.populationDensity - 0.55) / 0.85);
+  const instabilityStress = clamp01((1 - env.environmentalStability) * 0.8);
+
+  const combined =
+    tempStress * 0.24 +
+    toxStress * 0.24 +
+    scarcityStress * 0.24 +
+    densityStress * 0.14 +
+    instabilityStress * 0.09 +
+    gravStress * 0.05;
+
+  return Math.round(clamp01(combined) * 100);
+}
+
+/**
+ * Context-dependent organism fitness evaluation.
+ * No single numerical trait produces a universally superior fitness score:
+ * trait advantages trade off depending on food scarcity, distribution, temperature,
+ * toxicity, stability, and population density.
+ */
+export function evaluateOrganismFitness(
+  org: Organism,
+  env: EnvironmentContextSnapshot,
+  config: SimulationConfig
+): FitnessBreakdown {
+  const gp = org.geneticProfile;
+
+  const effNorm = clamp01(
+    (gp.energyEfficiency - GENETIC_LIMITS.energyEfficiency.min) /
+      (GENETIC_LIMITS.energyEfficiency.max - GENETIC_LIMITS.energyEfficiency.min)
+  );
+  const spdNorm = clamp01(
+    (gp.movementSpeed - GENETIC_LIMITS.movementSpeed.min) /
+      (GENETIC_LIMITS.movementSpeed.max - GENETIC_LIMITS.movementSpeed.min)
+  );
+  const detNorm = clamp01(
+    (gp.resourceDetectionRadius - GENETIC_LIMITS.resourceDetectionRadius.min) /
+      (GENETIC_LIMITS.resourceDetectionRadius.max - GENETIC_LIMITS.resourceDetectionRadius.min)
+  );
+  const tolNorm = clamp01(
+    (gp.environmentalTolerance - GENETIC_LIMITS.environmentalTolerance.min) /
+      (GENETIC_LIMITS.environmentalTolerance.max - GENETIC_LIMITS.environmentalTolerance.min)
+  );
+  const repNorm = clamp01(
+    (gp.reproductionTendency - GENETIC_LIMITS.reproductionTendency.min) /
+      (GENETIC_LIMITS.reproductionTendency.max - GENETIC_LIMITS.reproductionTendency.min)
+  );
+
+  // 1. Energy Efficiency vs Speed trade-off (context: food scarcity & density)
+  const scarcity = env.foodScarcity;
+  const crowding = clamp01(env.populationDensity);
+  let efficiencyRaw: number;
+  if (scarcity > 0.45) {
+    // Under scarcity, high energy efficiency & restrained speed conserve scarce reserves
+    const speedPenalty = Math.max(0, spdNorm - 0.52) * (0.45 + scarcity * 0.35);
+    efficiencyRaw = clamp01(0.68 * effNorm + 0.32 * (1 - speedPenalty) - crowding * 0.1 * spdNorm);
+  } else {
+    // In abundant conditions, high speed & active foraging compete effectively with pure conservation
+    const paceMatch = 1 - Math.abs(spdNorm - 0.72) * 0.65;
+    efficiencyRaw = clamp01(0.45 * effNorm + 0.55 * paceMatch);
+  }
+
+  // 2. Environmental Tolerance fit (context: temp deviation, toxicity, stability)
+  const tempHardship = clamp01(Math.abs(env.effectiveTemperature - 22) / 18);
+  const toxHardship = clamp01(env.toxicity / 85);
+  const instabilityHardship = clamp01((1 - env.environmentalStability) * 0.9);
+  const envHardship = clamp01(tempHardship * 0.45 + toxHardship * 0.4 + instabilityHardship * 0.25);
+
+  let toleranceRaw: number;
+  if (envHardship > 0.2) {
+    // Harsh or unstable conditions reward high environmentalTolerance
+    const neededTol = clamp01(0.28 + envHardship * 0.72);
+    const shortfall = Math.max(0, neededTol - tolNorm);
+    toleranceRaw = clamp01(1 - shortfall * 1.25);
+  } else {
+    // Benign & stable habitat: excessive stress tolerance carries a subtle maintenance cost
+    const overSpecCost = Math.max(0, tolNorm - 0.72) * 0.38;
+    toleranceRaw = clamp01(0.86 + tolNorm * 0.12 - overSpecCost);
+  }
+
+  // 3. Resource Detection fit (context: distribution mode & food availability)
+  let detectionRaw: number;
+  if (env.resourceDistribution === 'sparse' || env.resourceDistribution === 'clustered' || scarcity > 0.4) {
+    // Patchy or sparse resources strongly reward broad detection radius & exploration
+    const expNorm = clamp01(gp.explorationTendency);
+    detectionRaw = clamp01(0.75 * detNorm + 0.25 * expNorm);
+  } else {
+    // Uniform abundant resources: moderate detection is optimal; huge radius pays sensory upkeep
+    const optimalRadiusDiff = Math.abs(detNorm - 0.48);
+    detectionRaw = clamp01(0.95 - optimalRadiusDiff * 0.55);
+  }
+
+  // 4. Survival duration & physiological vigor (energy + health + realized age + crowding match)
+  const energyRatio = clamp01(org.energy / Math.max(1, org.maxEnergy));
+  const healthRatio = clamp01(org.health / 100);
+  const ageProgress = clamp01(org.age / Math.max(250, org.maxAge * 0.55));
+  const densityPenalty = Math.max(0, env.populationDensity - 0.75) * (0.28 - org.personality.riskTolerance * 0.15);
+  const survivalRaw = clamp01(
+    0.42 * energyRatio + 0.32 * healthRatio + 0.26 * ageProgress - Math.max(0, densityPenalty)
+  );
+
+  // 5. Reproductive contribution
+  const realizedRepro = clamp01(org.offspringCount / 3);
+  const readiness = org.age >= org.maturityAge ? repNorm * energyRatio : repNorm * 0.5;
+  const reproductiveRaw = clamp01(0.62 * realizedRepro + 0.38 * readiness);
+
+  // Dynamic context weights (shift depending on active environmental pressures)
+  const wEff = 0.24 + scarcity * 0.16;
+  const wTol = 0.14 + envHardship * 0.26;
+  const wDet = 0.18 + (env.resourceDistribution !== 'uniform' ? 0.1 : 0);
+  const wSurv = 0.24;
+  const wRep = 0.2 - scarcity * 0.06;
+  const weightSum = wEff + wTol + wDet + wSurv + wRep;
+
+  const overallRatio =
+    (efficiencyRaw * wEff +
+      toleranceRaw * wTol +
+      detectionRaw * wDet +
+      survivalRaw * wSurv +
+      reproductiveRaw * wRep) /
+    weightSum;
+
+  const overall = Math.round(clamp(overallRatio * 100, 1, 99));
+
+  let contextSummary = 'Balanced selective regime';
+  if (envHardship >= 0.45 && scarcity >= 0.5) {
+    contextSummary = 'Harsh & scarce regime (favors tolerance + efficiency)';
+  } else if (envHardship >= 0.4) {
+    contextSummary = 'Thermal/toxic stress regime (favors high tolerance)';
+  } else if (scarcity >= 0.5) {
+    contextSummary = 'Resource scarcity regime (favors efficiency + detection)';
+  } else if (env.populationDensity >= 0.85) {
+    contextSummary = 'High-density competition (favors efficiency + vigor)';
+  } else if (config.selectionIntensity <= 0.15) {
+    contextSummary = 'Near-neutral drift regime (low selection pressure)';
+  } else {
+    contextSummary = 'Abundant competitive regime (favors speed + foraging)';
+  }
+
+  return {
+    overall,
+    efficiencyScore: Math.round(efficiencyRaw * 100),
+    toleranceScore: Math.round(toleranceRaw * 100),
+    detectionScore: Math.round(detectionRaw * 100),
+    survivalScore: Math.round(survivalRaw * 100),
+    reproductiveScore: Math.round(reproductiveRaw * 100),
+    contextSummary,
+  };
+}
+
+/**
+ * Probabilistic selection survival check.
+ * Higher fitness improves survival odds, lower fitness reduces survival odds,
+ * but neither guarantees survival or death.
+ */
+export function evaluateProbabilisticSelectionHazard(
+  org: Organism,
+  env: EnvironmentContextSnapshot,
+  stressPercent: number,
+  rng: () => number
+): { culled: boolean; cause: string } {
+  if (env.selectionIntensity <= 0.02) {
+    return { culled: false, cause: '' };
+  }
+
+  const fitnessNorm = clamp01(org.fitnessScore / 100);
+  const stressNorm = clamp01(stressPercent / 100);
+  const energyRatio = clamp01(org.energy / Math.max(1, org.maxEnergy));
+
+  // Only meaningfully apply selective mortality hazard when environmental stress,
+  // crowding, or low energy vulnerability exists — plus slight stochastic baseline hazard.
+  const mismatch = clamp01(1 - fitnessNorm);
+  const vulnerability = clamp01(0.45 * stressNorm + 0.35 * (1 - energyRatio) + 0.2 * clamp01(env.populationDensity - 0.5));
+
+  // Base per-tick probability kept calibrated so organisms live reasonable lifespans
+  // while selection measurably shapes generation survival curves.
+  const intensity = clamp(env.selectionIntensity, 0, 2.0);
+  const selectiveHazard =
+    intensity * (0.00018 + Math.pow(mismatch, 1.55) * vulnerability * 0.0042);
+
+  // Even the fittest organism can suffer a rare stochastic hazard under high stress
+  const stochasticFloor = intensity * stressNorm * 0.00012;
+  const totalHazard = Math.min(0.03, selectiveHazard + stochasticFloor);
+
+  if (rng() < totalHazard) {
+    let cause = 'Stochastic environmental hazard';
+    if (Math.abs(env.effectiveTemperature - 22) > 9 && org.geneticProfile.environmentalTolerance < 0.6) {
+      cause = `Thermal selection stress (${env.effectiveTemperature}°C)`;
+    } else if (env.toxicity > 25 && org.geneticProfile.environmentalTolerance < 0.65) {
+      cause = `Toxicity selection stress (${env.toxicity}%)`;
+    } else if (env.foodScarcity > 0.5 && energyRatio < 0.45) {
+      cause = 'Resource scarcity & metabolic deficit';
+    } else if (env.populationDensity > 0.8) {
+      cause = 'High-density competitive exclusion';
+    }
+    return { culled: true, cause };
+  }
+
+  return { culled: false, cause: '' };
+}
+
+/**
+ * Computes context-dependent reproduction probability multiplier.
+ * Higher fitness & energy reserves raise probability, crowding suppresses it,
+ * never guaranteeing 100% deterministic reproduction.
+ */
+export function computeSelectionReproductionMultiplier(
+  parentA: Organism,
+  parentB: Organism,
+  env: EnvironmentContextSnapshot
+): number {
+  const avgFitness = (parentA.fitnessScore + parentB.fitnessScore) / 200; // 0..1
+  const avgEnergyRatio =
+    (parentA.energy / Math.max(1, parentA.maxEnergy) +
+      parentB.energy / Math.max(1, parentB.maxEnergy)) /
+    2;
+
+  const intensity = clamp(env.selectionIntensity, 0, 2.0);
+  // Fitness & energy modulate reproduction odds proportionally to selectionIntensity
+  const fitnessFactor = 1 + intensity * (avgFitness - 0.5) * 0.9;
+  const energyFactor = 0.55 + avgEnergyRatio * 0.75;
+  const densitySuppression =
+    env.populationDensity > 0.75
+      ? Math.max(0.25, 1 - (env.populationDensity - 0.75) * 0.65)
+      : 1.0;
+
+  return clamp(fitnessFactor * energyFactor * densitySuppression, 0.15, 1.85);
+}
+
+export function createSelectionEvent(params: {
+  organism: Organism;
+  environmentConditions: EnvironmentContextSnapshot;
+  survivalOutcome: SelectionEvent['survivalOutcome'];
+  reproductiveOutcome: SelectionEvent['reproductiveOutcome'];
+  cause: string;
+  tick: number;
+  timestamp: string;
+  rng?: () => number;
+}): SelectionEvent {
+  selectionEventCounter += 1;
+  const r = params.rng ? params.rng() : Math.random();
+  return {
+    id: `sel_${selectionEventCounter.toString(36)}_${Math.floor(r * 10000).toString(36)}`,
+    organismId: params.organism.id,
+    organismName: params.organism.name,
+    species: params.organism.species,
+    generation: params.organism.generation,
+    environmentConditions: { ...params.environmentConditions },
+    fitnessEvaluation: params.organism.fitnessScore,
+    survivalOutcome: params.survivalOutcome,
+    reproductiveOutcome: params.reproductiveOutcome,
+    offspringCount: params.organism.offspringCount,
+    cause: params.cause,
+    tick: params.tick,
+    timestamp: params.timestamp,
+  };
+}
