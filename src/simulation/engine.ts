@@ -1,6 +1,7 @@
 import {
   Organism,
   OrganismTraits,
+  Obstacle,
   Resource,
   SimulationConfig,
   SimulationStats,
@@ -8,6 +9,14 @@ import {
   SpeciesType,
   Genome,
 } from '../types/simulation';
+import {
+  applyIntelligentSteering,
+  buildSpatialGrid,
+  computeSurvivalStatus,
+  createPersonalityTraits,
+  decideOrganismBehaviour,
+  evaluateEnvironment,
+} from './intelligence';
 
 const NAMES = [
   'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa',
@@ -50,9 +59,9 @@ export function createDefaultConfig(): SimulationConfig {
 export function createDefaultGenome(species: SpeciesType): Genome {
   switch (species) {
     case 'Photovore Alpha':
-      return { aggression: 0.06, speed: 1.15, metabolism: 0.78, size: 8, perception: 145, mutationRate: 0.05 };
+      return { aggression: 0.06, speed: 1.15, metabolism: 0.78, size: 8, perception: 155, mutationRate: 0.05 };
     case 'Omnivore Beta':
-      return { aggression: 0.38, speed: 1.38, metabolism: 1.02, size: 10, perception: 170, mutationRate: 0.08 };
+      return { aggression: 0.38, speed: 1.38, metabolism: 1.02, size: 10, perception: 175, mutationRate: 0.08 };
     case 'Apex Carnivore':
       return { aggression: 0.88, speed: 1.65, metabolism: 1.38, size: 14, perception: 220, mutationRate: 0.1 };
     case 'Drifter Stalker':
@@ -78,12 +87,32 @@ function createIndividualTraits(): OrganismTraits {
   };
 }
 
-function classifySpecies(genome: Genome, fallback: SpeciesType): SpeciesType {
-  if (genome.aggression > 0.72) return 'Apex Carnivore';
-  if (genome.speed < 1.05 && genome.size > 11.2 && genome.aggression > 0.3) return 'Drifter Stalker';
-  if (genome.aggression > 0.25) return 'Omnivore Beta';
-  if (genome.aggression <= 0.25) return 'Photovore Alpha';
-  return fallback;
+function createDefaultObstacles(worldWidth: number, worldHeight: number): Obstacle[] {
+  return [
+    { id: 'obs_1', x: worldWidth * 0.25, y: worldHeight * 0.32, radius: 44, label: 'Basalt Ridge A' },
+    { id: 'obs_2', x: worldWidth * 0.74, y: worldHeight * 0.30, radius: 48, label: 'Basalt Ridge B' },
+    { id: 'obs_3', x: worldWidth * 0.50, y: worldHeight * 0.52, radius: 56, label: 'Central Monolith' },
+    { id: 'obs_4', x: worldWidth * 0.28, y: worldHeight * 0.74, radius: 42, label: 'Silicate Formation' },
+    { id: 'obs_5', x: worldWidth * 0.72, y: worldHeight * 0.72, radius: 46, label: 'Thermal Outcrop' },
+  ];
+}
+
+function avoidObstaclesPosition(x: number, y: number, radius: number, obstacles: Obstacle[]): { x: number; y: number } {
+  let px = x;
+  let py = y;
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    const minDist = obs.radius + radius + 14;
+    const dx = px - obs.x;
+    const dy = py - obs.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < minDist) {
+      const angle = dist > 0.01 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+      px = obs.x + Math.cos(angle) * minDist;
+      py = obs.y + Math.sin(angle) * minDist;
+    }
+  }
+  return { x: px, y: py };
 }
 
 export function spawnOrganism(
@@ -94,45 +123,38 @@ export function spawnOrganism(
   parentGenome?: Genome,
   x?: number,
   y?: number,
-  mutationScale = 0.08
+  _mutationScale = 0.08,
+  obstacles: Obstacle[] = []
 ): Organism {
-  const mutStrength = parentGenome ? Math.max(0.02, mutationScale * 2.5) : 0;
+  const base = createDefaultGenome(species);
   const genome: Genome = parentGenome
-    ? {
-        aggression: Math.max(0, Math.min(1, parentGenome.aggression + (Math.random() - 0.5) * mutStrength)),
-        speed: Math.max(0.55, Math.min(2.5, parentGenome.speed + (Math.random() - 0.5) * mutStrength * 1.4)),
-        metabolism: Math.max(0.45, Math.min(2.0, parentGenome.metabolism + (Math.random() - 0.5) * mutStrength)),
-        size: Math.max(4.5, Math.min(18, parentGenome.size + (Math.random() - 0.5) * mutStrength * 8)),
-        perception: Math.max(60, Math.min(300, parentGenome.perception + (Math.random() - 0.5) * mutStrength * 140)),
-        mutationRate: parentGenome.mutationRate,
-      }
-    : (() => {
-        // Give initial organisms subtle individual variance around their species baseline
-        const base = createDefaultGenome(species);
-        return {
-          ...base,
-          speed: Math.max(0.55, Math.min(2.5, base.speed + (Math.random() - 0.5) * 0.24)),
-          perception: Math.max(60, Math.min(300, base.perception + (Math.random() - 0.5) * 24)),
-          size: Math.max(4.5, Math.min(18, base.size + (Math.random() - 0.5) * 1.2)),
-        };
-      })();
+    ? { ...parentGenome }
+    : {
+        ...base,
+        speed: Math.max(0.55, Math.min(2.5, base.speed + (Math.random() - 0.5) * 0.24)),
+        perception: Math.max(70, Math.min(300, base.perception + (Math.random() - 0.5) * 28)),
+        size: Math.max(4.5, Math.min(18, base.size + (Math.random() - 0.5) * 1.2)),
+      };
 
-  const actualSpecies = parentGenome ? classifySpecies(genome, species) : species;
   const margin = 45;
-  const posX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2);
-  const posY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2);
+  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2);
+  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2);
+  const safePos = avoidObstaclesPosition(rawX, rawY, genome.size, obstacles);
+  const posX = Math.max(margin, Math.min(worldWidth - margin, safePos.x));
+  const posY = Math.max(margin, Math.min(worldHeight - margin, safePos.y));
 
+  const personality = createPersonalityTraits(species);
   const direction = Math.random() * Math.PI * 2 - Math.PI;
-  const initialSpeed = genome.speed * (0.85 + Math.random() * 0.35);
+  const initialSpeed = genome.speed * (0.75 + personality.movementTendency * 0.45);
   const vx = Math.cos(direction) * initialSpeed;
   const vy = Math.sin(direction) * initialSpeed;
   const maxEnergy = 180 + Math.round(genome.size * 3);
-  const startingEnergy = parentGenome ? maxEnergy * 0.45 : maxEnergy * (0.55 + Math.random() * 0.2);
+  const startingEnergy = maxEnergy * (0.55 + Math.random() * 0.28);
 
-  return {
+  const org: Organism = {
     id: generateUniqueId('org'),
     name: randomName(),
-    species: actualSpecies,
+    species,
     x: posX,
     y: posY,
     vx,
@@ -146,15 +168,21 @@ export function spawnOrganism(
     age: 0,
     maxAge: Math.floor(1400 + Math.random() * 1400),
     generation,
-    color: getSpeciesColor(actualSpecies),
+    color: getSpeciesColor(species),
     genome,
     traits: createIndividualTraits(),
-    state: 'wandering',
+    personality,
+    state: 'EXPLORING',
+    stateTicks: 0,
+    currentActivity: 'Initializing sector exploration',
+    survivalStatus: 'Stable',
     offspringCount: 0,
     killsCount: 0,
     foodEaten: 0,
     pathHistory: [{ x: posX, y: posY }],
   };
+  org.survivalStatus = computeSurvivalStatus(org);
+  return org;
 }
 
 export function spawnResource(
@@ -162,19 +190,24 @@ export function spawnResource(
   worldHeight: number,
   type?: 'biomass' | 'mineral' | 'crystal',
   x?: number,
-  y?: number
+  y?: number,
+  obstacles: Obstacle[] = []
 ): Resource {
   const types: ('biomass' | 'mineral' | 'crystal')[] = ['biomass', 'biomass', 'mineral', 'crystal'];
   const resType = type || types[Math.floor(Math.random() * types.length)];
-  let energy = 45;
-  if (resType === 'mineral') energy = 75;
-  if (resType === 'crystal') energy = 125;
+  let energy = 48;
+  if (resType === 'mineral') energy = 80;
+  if (resType === 'crystal') energy = 128;
 
   const margin = 32;
+  const rawX = x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2);
+  const rawY = y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2);
+  const safePos = avoidObstaclesPosition(rawX, rawY, 10, obstacles);
+
   return {
     id: generateUniqueId('res'),
-    x: x !== undefined ? Math.max(margin, Math.min(worldWidth - margin, x)) : margin + Math.random() * Math.max(10, worldWidth - margin * 2),
-    y: y !== undefined ? Math.max(margin, Math.min(worldHeight - margin, y)) : margin + Math.random() * Math.max(10, worldHeight - margin * 2),
+    x: Math.max(margin, Math.min(worldWidth - margin, safePos.x)),
+    y: Math.max(margin, Math.min(worldHeight - margin, safePos.y)),
     energy,
     maxEnergy: energy,
     type: resType,
@@ -184,6 +217,7 @@ export function spawnResource(
 export interface SimulationRuntimeState {
   organisms: Organism[];
   resources: Resource[];
+  obstacles: Obstacle[];
   stats: SimulationStats;
   logs: SimulationLog[];
   resourceSpawnAccumulator: number;
@@ -193,6 +227,7 @@ export interface SimulationRuntimeState {
 
 export function initializeSimulation(config: SimulationConfig): SimulationRuntimeState {
   uidCounter = 0;
+  const obstacles = createDefaultObstacles(config.width, config.height);
   const organisms: Organism[] = [];
   const speciesList: SpeciesType[] = [
     'Photovore Alpha',
@@ -205,12 +240,11 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   const initialCount = Math.min(config.initialOrganisms, config.maxPopulation);
   for (let i = 0; i < initialCount; i++) {
     const sp = speciesList[i % speciesList.length];
-    organisms.push(spawnOrganism(config.width, config.height, sp));
+    organisms.push(spawnOrganism(config.width, config.height, sp, 1, undefined, undefined, undefined, config.mutationRate, obstacles));
   }
 
   const resources: Resource[] = [];
   const resCount = Math.min(config.initialResources, config.maxResources);
-  // Create a few natural resource clusters + scattered nodes
   const clusterCount = Math.max(2, Math.floor(resCount / 18));
   const clusters = Array.from({ length: clusterCount }, () => ({
     x: 120 + Math.random() * Math.max(10, config.width - 240),
@@ -222,9 +256,9 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
       const cluster = clusters[i % clusters.length];
       const rx = cluster.x + (Math.random() - 0.5) * 260;
       const ry = cluster.y + (Math.random() - 0.5) * 220;
-      resources.push(spawnResource(config.width, config.height, undefined, rx, ry));
+      resources.push(spawnResource(config.width, config.height, undefined, rx, ry, obstacles));
     } else {
-      resources.push(spawnResource(config.width, config.height));
+      resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles));
     }
   }
 
@@ -268,13 +302,14 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
       timestamp: new Date().toLocaleTimeString(),
       timeStep: 0,
       type: 'milestone',
-      message: `GENESIS simulation initialized with ${organisms.length} organisms and ${resources.length} resource nodes.`,
+      message: `GENESIS Intelligence Engine initialized with ${organisms.length} autonomous organisms and ${resources.length} resources.`,
     },
   ];
 
   return {
     organisms,
     resources,
+    obstacles,
     stats,
     logs,
     resourceSpawnAccumulator: 0,
@@ -303,21 +338,19 @@ function addLog(
 
 export function stepSimulation(state: SimulationRuntimeState, config: SimulationConfig): void {
   const newTimeStep = state.stats.timeStep + 1;
-  const { organisms, resources, logs } = state;
+  const { organisms, resources, obstacles, logs } = state;
 
-  // Environmental day/night factor (subtle resource growth & visibility modulation)
   const dayFactor = config.dayNightCycle
     ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(newTimeStep * 0.015))
     : 1.0;
 
-  // 1. Periodic resource spawning using fractional accumulator
+  // 1. Periodic resource spawning
   const spawnPerTick = (config.resourceSpawnRate / 100) * 0.35 * dayFactor;
   state.resourceSpawnAccumulator += spawnPerTick;
 
   while (state.resourceSpawnAccumulator >= 1) {
     state.resourceSpawnAccumulator -= 1;
     if (resources.length < config.maxResources) {
-      // Slight chance to sprout near existing biomass, otherwise uniform
       if (resources.length > 0 && Math.random() < 0.35) {
         const anchor = resources[Math.floor(Math.random() * resources.length)];
         resources.push(
@@ -326,28 +359,32 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
             config.height,
             undefined,
             anchor.x + (Math.random() - 0.5) * 180,
-            anchor.y + (Math.random() - 0.5) * 180
+            anchor.y + (Math.random() - 0.5) * 180,
+            obstacles
           )
         );
       } else {
-        resources.push(spawnResource(config.width, config.height));
+        resources.push(spawnResource(config.width, config.height, undefined, undefined, undefined, obstacles));
       }
     }
   }
 
-  // 2. Organism movement, steering, sensing, and energy consumption
-  const margin = 22;
-  const edgeAvoidMargin = 75;
-  const tempStress = Math.abs(config.temperature - 22) * 0.0045;
-  const toxStress = config.toxicity * 0.0022;
-  const gravStress = Math.abs(config.gravity - 1.0) * 0.006;
+  // Build spatial hash grids once per tick for O(n) scalable awareness queries
+  const orgGrid = buildSpatialGrid(organisms, config.width, 160);
+  const resGrid = buildSpatialGrid(resources, config.width, 160);
+  const scratchOrgs: Organism[] = [];
+  const scratchRes: Resource[] = [];
+
+  const tempStress = Math.abs(config.temperature - 22) * 0.0042;
+  const toxStress = config.toxicity * 0.002;
+  const gravStress = Math.abs(config.gravity - 1.0) * 0.0055;
 
   const deadIndices = new Set<number>();
 
+  // 2. Evaluate intelligence, make behavioural decisions, steer, and expend energy
   for (let i = 0; i < organisms.length; i++) {
     const org = organisms[i];
 
-    // Check death conditions prior to movement
     if (org.energy <= 0 || org.health <= 0 || org.age >= org.maxAge) {
       deadIndices.add(i);
       continue;
@@ -355,138 +392,30 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
 
     org.age += 1;
 
-    // Sense predators, prey, and resources within perception radius
-    const perceptionRange = org.genome.perception * (config.dayNightCycle ? (0.8 + 0.2 * dayFactor) : 1);
-    let nearestPredator: Organism | null = null;
-    let nearestPredatorDist = perceptionRange * 0.8;
+    const perceptionCtx = evaluateEnvironment(
+      org,
+      orgGrid,
+      resGrid,
+      config,
+      dayFactor,
+      scratchOrgs,
+      scratchRes
+    );
 
-    let nearestPrey: Organism | null = null;
-    let nearestPreyDist = perceptionRange;
-
-    for (let j = 0; j < organisms.length; j++) {
-      if (i === j || deadIndices.has(j)) continue;
-      const other = organisms[j];
-      const dx = other.x - org.x;
-      const dy = other.y - org.y;
-      const dist = Math.hypot(dx, dy);
-
-      // Flee from larger aggressive predators
-      if (
-        other.genome.aggression > 0.65 &&
-        other.species !== org.species &&
-        other.genome.size >= org.genome.size * 0.9 &&
-        dist < nearestPredatorDist
-      ) {
-        nearestPredatorDist = dist;
-        nearestPredator = other;
-      }
-
-      // Hunt prey if aggressive and hungry enough
-      if (
-        org.genome.aggression > 0.35 &&
-        org.species !== 'Photovore Alpha' &&
-        org.energy < org.maxEnergy * 0.92 &&
-        !(other.species === org.species && org.genome.aggression < 0.85) &&
-        other.genome.size <= org.genome.size * 1.25 &&
-        dist < nearestPreyDist
-      ) {
-        nearestPreyDist = dist;
-        nearestPrey = other;
-      }
-    }
-
-    let nearestRes: Resource | null = null;
-    let nearestResDist = perceptionRange * org.traits.foragingBias;
-    for (let r = 0; r < resources.length; r++) {
-      const res = resources[r];
-      const dist = Math.hypot(res.x - org.x, res.y - org.y);
-      if (dist < nearestResDist) {
-        nearestResDist = dist;
-        nearestRes = res;
-      }
-    }
-
-    // Determine desired steering angle and target speed
-    let desiredAngle = org.direction;
-    let targetSpeed = org.genome.speed;
-
-    if (nearestPredator && org.genome.aggression < 0.75) {
-      org.state = 'fleeing';
-      desiredAngle = Math.atan2(org.y - nearestPredator.y, org.x - nearestPredator.x);
-      targetSpeed = org.genome.speed * 1.35;
-    } else if (nearestPrey && (org.species === 'Apex Carnivore' || !nearestRes || org.energy < org.maxEnergy * 0.45)) {
-      org.state = 'hunting';
-      desiredAngle = Math.atan2(nearestPrey.y - org.y, nearestPrey.x - org.x);
-      targetSpeed = org.genome.speed * 1.22;
-    } else if (nearestRes && org.energy < org.maxEnergy * 0.96) {
-      org.state = 'foraging';
-      desiredAngle = Math.atan2(nearestRes.y - org.y, nearestRes.x - org.x);
-      targetSpeed = org.genome.speed * (org.energy < org.maxEnergy * 0.4 ? 1.18 : 1.0);
+    const decision = decideOrganismBehaviour(org, perceptionCtx);
+    if (decision.state === org.state) {
+      org.stateTicks += 1;
     } else {
-      org.state = 'wandering';
-      // Individual smooth wander steering
-      org.wanderAngle += (Math.random() - 0.5) * org.traits.turnRate;
-      desiredAngle = org.direction + Math.sin(org.wanderAngle) * 0.25 * org.traits.curiosity;
-      targetSpeed = org.genome.speed * 0.82;
+      org.state = decision.state;
+      org.stateTicks = 1;
     }
+    org.currentActivity = decision.activity;
+    org.targetResourceId = decision.targetResourceId;
 
-    // Boundary avoidance steering (keeps organisms moving organically away from walls)
-    let steerX = Math.cos(desiredAngle);
-    let steerY = Math.sin(desiredAngle);
+    // Steer and move according to behavioural state & personality
+    applyIntelligentSteering(org, perceptionCtx, obstacles, config);
 
-    if (org.x < edgeAvoidMargin) steerX += (edgeAvoidMargin - org.x) / edgeAvoidMargin * 1.4;
-    if (org.x > config.width - edgeAvoidMargin) steerX -= (org.x - (config.width - edgeAvoidMargin)) / edgeAvoidMargin * 1.4;
-    if (org.y < edgeAvoidMargin) steerY += (edgeAvoidMargin - org.y) / edgeAvoidMargin * 1.4;
-    if (org.y > config.height - edgeAvoidMargin) steerY -= (org.y - (config.height - edgeAvoidMargin)) / edgeAvoidMargin * 1.4;
-
-    // Gravitational drift influence
-    if (config.gravity !== 1.0) {
-      steerY += (config.gravity - 1.0) * 0.08;
-    }
-
-    const smoothedAngle = Math.atan2(steerY, steerX);
-    // Smooth angular interpolation
-    let angleDiff = smoothedAngle - org.direction;
-    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-
-    org.direction += angleDiff * 0.22;
-    // Normalize direction to [-PI, PI]
-    while (org.direction > Math.PI) org.direction -= Math.PI * 2;
-    while (org.direction < -Math.PI) org.direction += Math.PI * 2;
-
-    // Update velocity & speed
-    const desiredVx = Math.cos(org.direction) * targetSpeed;
-    const desiredVy = Math.sin(org.direction) * targetSpeed;
-    org.vx = org.vx * 0.72 + desiredVx * 0.28;
-    org.vy = org.vy * 0.72 + desiredVy * 0.28;
-    org.speed = Math.hypot(org.vx, org.vy);
-
-    org.x += org.vx;
-    org.y += org.vy;
-
-    // Hard boundary containment
-    if (org.x < margin) {
-      org.x = margin;
-      org.vx = Math.abs(org.vx);
-      org.direction = Math.atan2(org.vy, org.vx);
-    } else if (org.x > config.width - margin) {
-      org.x = config.width - margin;
-      org.vx = -Math.abs(org.vx);
-      org.direction = Math.atan2(org.vy, org.vx);
-    }
-
-    if (org.y < margin) {
-      org.y = margin;
-      org.vy = Math.abs(org.vy);
-      org.direction = Math.atan2(org.vy, org.vx);
-    } else if (org.y > config.height - margin) {
-      org.y = config.height - margin;
-      org.vy = -Math.abs(org.vy);
-      org.direction = Math.atan2(org.vy, org.vx);
-    }
-
-    // Record capped path history (every 2 ticks for smooth trails with low memory)
+    // Record capped path history
     if (newTimeStep % 2 === 0) {
       org.pathHistory.push({ x: org.x, y: org.y });
       if (org.pathHistory.length > 15) {
@@ -494,61 +423,58 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       }
     }
 
-    // Energy expenditure: basal metabolism + movement energy cost + environmental stressors
-    const basalCost = 0.03 * org.genome.metabolism;
-    const movementCost = (org.speed * 0.055 * org.genome.metabolism * (org.genome.size / 10)) / org.traits.efficiency;
-    const totalDrain = basalCost + movementCost + tempStress + toxStress + gravStress;
-    org.energy = Math.max(0, org.energy - totalDrain);
+    // Consume touching resource chunk-by-chunk while in CONSUMING state
+    if (org.state === 'CONSUMING' && perceptionCtx.touchingResource && perceptionCtx.touchingResource.energy > 0) {
+      const res = perceptionCtx.touchingResource;
+      const bite = Math.min(res.energy, Math.max(14, Math.ceil(res.maxEnergy / 4)));
+      const gained = Math.min(org.maxEnergy - org.energy, bite);
+      res.energy -= bite;
+      org.energy += gained;
+      if (res.energy <= 0) {
+        org.foodEaten += 1;
+      }
+    }
 
-    // Health changes from starvation or toxicity
+    // Energy expenditure (RESTING conserves energy significantly)
+    const basalCost = 0.028 * org.genome.metabolism * (org.state === 'RESTING' ? 0.35 : 1.0);
+    const movementCost =
+      (org.speed * 0.052 * org.genome.metabolism * (org.genome.size / 10)) / org.traits.efficiency;
+    const envDrain = (tempStress + toxStress + gravStress) * (org.state === 'RESTING' ? 0.65 : 1.0);
+    org.energy = Math.max(0, org.energy - (basalCost + movementCost + envDrain));
+
+    // Health changes
     if (org.energy < 15) {
       org.health = Math.max(0, org.health - 0.65);
     } else if (config.toxicity > 75) {
       org.health = Math.max(0, org.health - (config.toxicity - 75) * 0.015);
     } else if (org.health < 100) {
-      org.health = Math.min(100, org.health + 0.2);
+      org.health = Math.min(100, org.health + (org.state === 'RESTING' ? 0.35 : 0.18));
     }
+
+    org.survivalStatus = computeSurvivalStatus(org);
 
     if (org.energy <= 0 || org.health <= 0 || org.age >= org.maxAge) {
       deadIndices.add(i);
     }
   }
 
-  // 3. Resource consumption (living organisms eat overlapping resources)
-  const consumedResourceIndices = new Set<number>();
-  for (let r = 0; r < resources.length; r++) {
-    const res = resources[r];
-    for (let i = 0; i < organisms.length; i++) {
-      if (deadIndices.has(i)) continue;
-      const org = organisms[i];
-      if (org.energy >= org.maxEnergy * 0.99) continue;
-
-      const dist = Math.hypot(org.x - res.x, org.y - res.y);
-      if (dist <= org.genome.size + 11) {
-        org.energy = Math.min(org.maxEnergy, org.energy + res.energy);
-        org.foodEaten += 1;
-        consumedResourceIndices.add(r);
-        break;
-      }
-    }
-  }
-
-  if (consumedResourceIndices.size > 0) {
-    let writeIdx = 0;
+  // 3. Remove depleted resources
+  if (resources.length > 0) {
+    let writeRes = 0;
     for (let r = 0; r < resources.length; r++) {
-      if (!consumedResourceIndices.has(r)) {
-        resources[writeIdx++] = resources[r];
+      if (resources[r].energy > 0) {
+        resources[writeRes++] = resources[r];
       }
     }
-    resources.length = writeIdx;
+    resources.length = writeRes;
   }
 
-  // 4. Predator-prey encounters
+  // 4. Predator-prey encounters when seeking food aggressively
   for (let i = 0; i < organisms.length; i++) {
     if (deadIndices.has(i)) continue;
     const predator = organisms[i];
-    if (predator.genome.aggression <= 0.35 || predator.species === 'Photovore Alpha') continue;
-    if (predator.energy >= predator.maxEnergy * 0.95) continue;
+    if (predator.genome.aggression <= 0.45 || predator.species === 'Photovore Alpha') continue;
+    if (predator.state !== 'SEEKING FOOD' || predator.energy >= predator.maxEnergy * 0.85) continue;
 
     for (let j = 0; j < organisms.length; j++) {
       if (i === j || deadIndices.has(j)) continue;
@@ -557,9 +483,10 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
 
       const dist = Math.hypot(predator.x - prey.x, predator.y - prey.y);
       if (dist < predator.genome.size + prey.genome.size) {
-        if (predator.genome.size >= prey.genome.size * 0.78 || predator.energy > prey.energy * 1.1) {
+        if (predator.genome.size >= prey.genome.size * 0.82 || predator.energy > prey.energy * 1.15) {
           predator.energy = Math.min(predator.maxEnergy, predator.energy + Math.max(25, prey.energy * 0.65));
           predator.killsCount += 1;
+          predator.foodEaten += 1;
           deadIndices.add(j);
 
           if (Math.random() < 0.15) {
@@ -567,7 +494,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
               logs,
               newTimeStep,
               'warning',
-              `${predator.name} (${predator.species}) hunted ${prey.name} (${prey.species}).`
+              `${predator.name} (${predator.species}) captured ${prey.name} (${prey.species}).`
             );
           }
           break;
@@ -585,13 +512,17 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
         state.totalLifespanSum += dead.age;
         state.deceasedCount += 1;
 
-        // Recycle a small biomass node upon natural death if below maxResources
         if (dead.age >= dead.maxAge && resources.length < config.maxResources && Math.random() < 0.45) {
-          resources.push(spawnResource(config.width, config.height, 'biomass', dead.x, dead.y));
+          resources.push(spawnResource(config.width, config.height, 'biomass', dead.x, dead.y, obstacles));
         }
 
         if (Math.random() < 0.08) {
-          const reason = dead.age >= dead.maxAge ? 'natural lifespan limit' : dead.energy <= 0 ? 'energy depletion' : 'environmental stress';
+          const reason =
+            dead.age >= dead.maxAge
+              ? 'natural lifespan limit'
+              : dead.energy <= 0
+              ? 'energy depletion'
+              : 'environmental stress';
           addLog(logs, newTimeStep, 'death', `${dead.name} (${dead.species}) lost at age ${dead.age} (${reason}).`);
         }
       } else {
@@ -601,56 +532,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     organisms.length = writeIdx;
   }
 
-  // 6. Reproduction (bounded by config.maxPopulation)
-  const newlyBorn: Organism[] = [];
-  const currentLivingCount = organisms.length;
-
-  for (let i = 0; i < currentLivingCount; i++) {
-    if (currentLivingCount + newlyBorn.length >= config.maxPopulation) break;
-    const org = organisms[i];
-
-    if (
-      org.energy > org.maxEnergy * 0.76 &&
-      org.age > 90 &&
-      org.age < org.maxAge * 0.85 &&
-      Math.random() < 0.014
-    ) {
-      org.energy *= 0.52;
-      org.offspringCount += 1;
-      org.state = 'reproducing';
-
-      const child = spawnOrganism(
-        config.width,
-        config.height,
-        org.species,
-        org.generation + 1,
-        org.genome,
-        org.x + (Math.random() - 0.5) * 28,
-        org.y + (Math.random() - 0.5) * 28,
-        config.mutationRate
-      );
-      child.parentId = org.id;
-      newlyBorn.push(child);
-
-      if (Math.random() < 0.12) {
-        addLog(
-          logs,
-          newTimeStep,
-          child.species !== org.species ? 'evolution' : 'birth',
-          child.species !== org.species
-            ? `Evolutionary divergence: ${org.name} spawned ${child.name} as ${child.species} (Gen #${child.generation}).`
-            : `Generation #${child.generation} specimen ${child.name} (${child.species}) born.`
-        );
-      }
-    }
-  }
-
-  if (newlyBorn.length > 0) {
-    organisms.push(...newlyBorn);
-    state.stats.totalCreated += newlyBorn.length;
-  }
-
-  // 7. Recompute live statistics
+  // 6. Recompute live statistics
   const speciesBreakdown: Record<SpeciesType, number> = {
     'Photovore Alpha': 0,
     'Omnivore Beta': 0,
@@ -671,11 +553,8 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   const avgEnergy = totalPopulation > 0 ? Math.round(energySum / totalPopulation) : 0;
   const avgAge = totalPopulation > 0 ? Math.round(ageSum / totalPopulation) : 0;
   const avgLifespan =
-    state.deceasedCount > 0
-      ? Math.round(state.totalLifespanSum / state.deceasedCount)
-      : avgAge;
+    state.deceasedCount > 0 ? Math.round(state.totalLifespanSum / state.deceasedCount) : avgAge;
 
-  // Ecosystem health score (0-100)
   let healthScore = 92;
   if (totalPopulation === 0) {
     healthScore = 0;

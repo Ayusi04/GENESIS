@@ -223,7 +223,8 @@ export class SimulationController {
       undefined,
       x,
       y,
-      this.config.mutationRate
+      this.config.mutationRate,
+      this.runtime.obstacles
     );
     this.runtime.organisms.push(newOrg);
     this.runtime.stats.totalCreated += 1;
@@ -246,7 +247,14 @@ export class SimulationController {
     if (this.runtime.resources.length >= this.config.maxResources) {
       return false;
     }
-    const newRes = spawnResource(this.config.width, this.config.height, undefined, x, y);
+    const newRes = spawnResource(
+      this.config.width,
+      this.config.height,
+      undefined,
+      x,
+      y,
+      this.runtime.obstacles
+    );
     this.runtime.resources.push(newRes);
     this.runtime.stats.totalResources = this.runtime.resources.length;
     this.frameListeners.forEach(listener => listener(this.runtime, this.currentFps));
@@ -281,8 +289,15 @@ export class SimulationController {
       },
       logs: [...this.runtime.logs],
       // Shallow clone organisms array + items for safe React inspection without mutating live refs in JSX
-      organisms: this.runtime.organisms.map(o => ({ ...o })),
-      selectedOrganism: selectedRaw ? { ...selectedRaw, genome: { ...selectedRaw.genome }, traits: { ...selectedRaw.traits } } : null,
+      organisms: this.runtime.organisms.map(o => ({ ...o, personality: { ...o.personality } })),
+      selectedOrganism: selectedRaw
+        ? {
+            ...selectedRaw,
+            genome: { ...selectedRaw.genome },
+            traits: { ...selectedRaw.traits },
+            personality: { ...selectedRaw.personality },
+          }
+        : null,
       fps: this.currentFps,
     };
   }

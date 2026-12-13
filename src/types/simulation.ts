@@ -1,5 +1,11 @@
 export type SpeciesType = 'Photovore Alpha' | 'Omnivore Beta' | 'Apex Carnivore' | 'Drifter Stalker';
 
+export type BehaviourState = 'EXPLORING' | 'SEEKING FOOD' | 'CONSUMING' | 'RESTING' | 'AVOIDING';
+
+export type SurvivalStatus = 'Thriving' | 'Stable' | 'Hungry' | 'Critical' | 'Aging';
+
+export type ResourcePreference = 'Biomass' | 'Mineral' | 'Crystal' | 'Opportunist';
+
 export interface Genome {
   aggression: number;   // 0 to 1 (carnivore/forager tendency)
   speed: number;        // 0.5 to 2.5
@@ -14,6 +20,22 @@ export interface OrganismTraits {
   foragingBias: number; // resource attraction strength (0.7 to 1.4)
   curiosity: number;    // exploration tendency (0.5 to 1.5)
   efficiency: number;   // metabolic efficiency multiplier (0.8 to 1.25)
+}
+
+export interface PersonalityTraits {
+  curiosity: number;           // 0 to 1: influences exploration arc & scanning
+  explorationTendency: number; // 0 to 1: tendency to roam vs rest
+  resourcePreference: ResourcePreference; // preferred nutrient node type
+  movementTendency: number;    // 0 to 1: baseline cruising pace & restlessness
+  riskTolerance: number;       // 0 to 1: crowding & hazard tolerance
+}
+
+export interface Obstacle {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  label: string;
 }
 
 export interface Organism {
@@ -37,7 +59,12 @@ export interface Organism {
   color: string;
   genome: Genome;
   traits: OrganismTraits;
-  state: 'wandering' | 'foraging' | 'hunting' | 'fleeing' | 'reproducing' | 'resting';
+  personality: PersonalityTraits;
+  state: BehaviourState;
+  stateTicks: number;         // ticks spent in current state (prevents frame-by-frame flickering)
+  currentActivity: string;    // live description of current autonomous action
+  survivalStatus: SurvivalStatus;
+  targetResourceId?: string;  // currently targeted/consumed resource id
   offspringCount: number;
   killsCount: number;
   foodEaten: number;

@@ -113,11 +113,11 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     <div>
                       <h3 className="font-bold text-white group-hover:text-emerald-400 transition-colors">{org.name}</h3>
                       <p className="text-xs text-slate-400 font-mono">{org.species} • {org.state}</p>
-                      <p className="text-[10px] text-slate-500 font-mono">{org.id}</p>
+                      <p className="text-[10px] text-slate-500 font-mono">{org.id} • {org.survivalStatus}</p>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-slate-300">
-                    Gen #{org.generation}
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-emerald-400">
+                    {org.personality.resourcePreference}
                   </span>
                 </div>
 
@@ -148,8 +148,8 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                       <div className="text-white font-bold mt-0.5">{org.foodEaten}</div>
                     </div>
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
-                      <div className="text-slate-500 text-[10px]">Offspring</div>
-                      <div className="text-white font-bold mt-0.5">{org.offspringCount}</div>
+                      <div className="text-slate-500 text-[10px]">Curiosity</div>
+                      <div className="text-white font-bold mt-0.5">{Math.round(org.personality.curiosity * 100)}%</div>
                     </div>
                   </div>
                 </div>
