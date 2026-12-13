@@ -112,7 +112,8 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     </div>
                     <div>
                       <h3 className="font-bold text-white group-hover:text-emerald-400 transition-colors">{org.name}</h3>
-                      <p className="text-xs text-slate-400 font-mono">{org.species}</p>
+                      <p className="text-xs text-slate-400 font-mono">{org.species} • {org.state}</p>
+                      <p className="text-[10px] text-slate-500 font-mono">{org.id}</p>
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-slate-300">
@@ -132,7 +133,12 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-2 text-center">
+                  <div className="flex justify-between text-[11px] text-slate-400 pt-1">
+                    <span>Pos: ({Math.round(org.x)}, {Math.round(org.y)})</span>
+                    <span>Spd: {org.speed.toFixed(2)} • {Math.round((org.direction * 180) / Math.PI)}°</span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                       <div className="text-slate-500 text-[10px]">Age</div>
                       <div className="text-white font-bold mt-0.5">{org.age}</div>

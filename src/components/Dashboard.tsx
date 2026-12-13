@@ -65,27 +65,109 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Live Ecosystem Metrics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         
-        {/* Population Card */}
+        {/* Living Population Card */}
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-slate-400">TOTAL POPULATION</span>
+            <span className="text-xs font-mono text-slate-400">LIVING POPULATION</span>
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <Users className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono text-white">{stats.totalPopulation}</span>
-            <span className="text-xs text-emerald-400 font-mono">active specimens</span>
+            <span className="text-xs text-emerald-400 font-mono">/ {config.maxPopulation} max</span>
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
-            <span>Generation average: {(stats.averageAge / 10).toFixed(1)} cycles</span>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-400 font-mono">
+            <span>Species active: {Object.values(stats.speciesBreakdown).filter(v => v > 0).length}</span>
+            <span>Tick #{stats.timeStep}</span>
           </div>
           <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-cyan-500" />
         </div>
 
-        {/* Ecosystem Health */}
+        {/* Created vs Lost Card */}
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-slate-400">ORGANISM LIFECYCLE</span>
+            <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+              <Activity className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-2xl font-bold font-mono text-emerald-400">{stats.totalCreated}</div>
+              <div className="text-[11px] font-mono text-slate-400">Total created</div>
+            </div>
+            <div>
+              <div className="text-2xl font-bold font-mono text-amber-400">{stats.totalLost}</div>
+              <div className="text-[11px] font-mono text-slate-400">Total lost</div>
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
+            <span>Speed: {config.speed}x | Status: {config.isRunning ? 'RUNNING' : 'PAUSED'}</span>
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 to-blue-500" />
+        </div>
+
+        {/* Available Resources Card */}
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-slate-400">AVAILABLE RESOURCES</span>
+            <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+              <Zap className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-white">{stats.totalResources}</span>
+            <span className="text-xs text-blue-400 font-mono">/ {config.maxResources} nodes</span>
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
+            <span>Regen rate: {config.resourceSpawnRate}/100t</span>
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
+        </div>
+
+        {/* Average Energy Card */}
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-slate-400">AVERAGE ORGANISM ENERGY</span>
+            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <Zap className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-white">{stats.averageEnergy}</span>
+            <span className="text-xs text-emerald-400 font-mono">energy units</span>
+          </div>
+          <div className="mt-3 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all"
+              style={{ width: `${Math.min(100, Math.round((stats.averageEnergy / 200) * 100))}%` }}
+            />
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+        </div>
+
+        {/* Average Lifespan Card */}
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-slate-400">AVERAGE LIFESPAN</span>
+            <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
+              <Cpu className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-white">{stats.averageLifespan}</span>
+            <span className="text-xs text-purple-400 font-mono">ticks</span>
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
+            <span>Current living avg age: {stats.averageAge} ticks</span>
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 to-pink-500" />
+        </div>
+
+        {/* Ecosystem Health Card */}
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono text-slate-400">ECOSYSTEM HEALTH</span>
@@ -96,7 +178,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono text-white">{stats.ecosystemHealth}%</span>
             <span className={`text-xs font-mono ${stats.ecosystemHealth > 70 ? 'text-emerald-400' : 'text-amber-400'}`}>
-              {stats.ecosystemHealth > 70 ? 'Stable' : 'Stressed'}
+              {stats.ecosystemHealth > 70 ? 'Stable' : stats.ecosystemHealth > 35 ? 'Stressed' : 'Critical'}
             </span>
           </div>
           <div className="mt-3 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
@@ -106,42 +188,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
             />
           </div>
           <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 to-blue-500" />
-        </div>
-
-        {/* Available Resources */}
-        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-slate-400">BIOMASS RESOURCES</span>
-            <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <Zap className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-bold font-mono text-white">{stats.totalResources}</span>
-            <span className="text-xs text-blue-400 font-mono">nodes available</span>
-          </div>
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
-            <span>Avg energy: {stats.averageEnergy} units</span>
-          </div>
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
-        </div>
-
-        {/* Simulation Time */}
-        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-slate-400">SIMULATION TIME</span>
-            <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
-              <Activity className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-3xl font-bold font-mono text-white">#{stats.timeStep}</span>
-            <span className="text-xs text-purple-400 font-mono">ticks elapsed</span>
-          </div>
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
-            <span>Speed: {config.speed}x | Status: {config.isRunning ? 'RUNNING' : 'PAUSED'}</span>
-          </div>
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 to-pink-500" />
         </div>
 
       </div>

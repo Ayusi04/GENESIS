@@ -143,6 +143,23 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               />
             </div>
 
+            {/* Population Limit */}
+            <div className="space-y-2">
+              <div className="flex justify-between text-slate-300">
+                <span>Population Limit (Cap):</span>
+                <span className="text-emerald-400 font-bold">{config.maxPopulation}</span>
+              </div>
+              <input
+                type="range"
+                min="40"
+                max="400"
+                step="10"
+                value={config.maxPopulation}
+                onChange={(e) => setConfig(c => ({ ...c, maxPopulation: Number(e.target.value) }))}
+                className="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2"
+              />
+            </div>
+
             {/* Initial Resources */}
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
@@ -174,6 +191,23 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
                 value={config.resourceSpawnRate}
                 onChange={(e) => setConfig(c => ({ ...c, resourceSpawnRate: Number(e.target.value) }))}
                 className="w-full accent-purple-500 bg-slate-800 rounded-lg h-2"
+              />
+            </div>
+
+            {/* Mutation Rate */}
+            <div className="space-y-2">
+              <div className="flex justify-between text-slate-300">
+                <span>Evolutionary Mutation Rate:</span>
+                <span className="text-cyan-400 font-bold">{Math.round(config.mutationRate * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.01"
+                max="0.25"
+                step="0.01"
+                value={config.mutationRate}
+                onChange={(e) => setConfig(c => ({ ...c, mutationRate: Number(e.target.value) }))}
+                className="w-full accent-cyan-500 bg-slate-800 rounded-lg h-2"
               />
             </div>
           </div>

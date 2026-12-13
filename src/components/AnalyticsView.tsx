@@ -55,29 +55,41 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ stats }) => {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
-          <div className="text-xs font-mono text-slate-400">Current Population</div>
-          <div className="text-3xl font-bold font-mono text-white">{stats.totalPopulation}</div>
+          <div className="text-xs font-mono text-slate-400">Living Population</div>
+          <div className="text-2xl font-bold font-mono text-white">{stats.totalPopulation}</div>
           <div className="text-[11px] text-emerald-400 font-mono">Active specimens</div>
         </div>
 
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
+          <div className="text-xs font-mono text-slate-400">Total Created</div>
+          <div className="text-2xl font-bold font-mono text-emerald-400">{stats.totalCreated}</div>
+          <div className="text-[11px] text-slate-400 font-mono">Born / spawned</div>
+        </div>
+
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
+          <div className="text-xs font-mono text-slate-400">Total Lost</div>
+          <div className="text-2xl font-bold font-mono text-amber-400">{stats.totalLost}</div>
+          <div className="text-[11px] text-slate-400 font-mono">Deceased specimens</div>
+        </div>
+
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
           <div className="text-xs font-mono text-slate-400">Average Energy</div>
-          <div className="text-3xl font-bold font-mono text-white">{stats.averageEnergy}</div>
+          <div className="text-2xl font-bold font-mono text-white">{stats.averageEnergy}</div>
           <div className="text-[11px] text-cyan-400 font-mono">Energy units / org</div>
         </div>
 
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
-          <div className="text-xs font-mono text-slate-400">Ecosystem Health</div>
-          <div className="text-3xl font-bold font-mono text-white">{stats.ecosystemHealth}%</div>
-          <div className="text-[11px] text-emerald-400 font-mono">Stable equilibrium</div>
+          <div className="text-xs font-mono text-slate-400">Average Lifespan</div>
+          <div className="text-2xl font-bold font-mono text-white">{stats.averageLifespan}</div>
+          <div className="text-[11px] text-purple-400 font-mono">Ticks mean lifespan</div>
         </div>
 
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-2">
           <div className="text-xs font-mono text-slate-400">Biomass Resources</div>
-          <div className="text-3xl font-bold font-mono text-white">{stats.totalResources}</div>
-          <div className="text-[11px] text-blue-400 font-mono">Available nodes</div>
+          <div className="text-2xl font-bold font-mono text-white">{stats.totalResources}</div>
+          <div className="text-[11px] text-blue-400 font-mono">Health: {stats.ecosystemHealth}%</div>
         </div>
       </div>
 
