@@ -28,6 +28,7 @@ import {
   cloneEnvironmentalEvent,
   queueManualEnvironmentalEvent,
 } from './environment';
+import { cloneResilienceMetrics } from './resilience';
 
 export interface SimulationUISnapshot {
   stats: SimulationStats;
@@ -448,6 +449,9 @@ export class SimulationController {
         environmentHistory: this.runtime.stats.environmentHistory.map(p => ({ ...p })),
         compatibilityDistribution: { ...this.runtime.stats.compatibilityDistribution },
         adaptationHistory: this.runtime.stats.adaptationHistory.map(p => ({ ...p })),
+        resilience: cloneResilienceMetrics(this.runtime.stats.resilience),
+        resilienceHistory: this.runtime.stats.resilienceHistory.map(p => ({ ...p })),
+        extinctionHistory: this.runtime.stats.extinctionHistory.map(e => ({ ...e })),
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],

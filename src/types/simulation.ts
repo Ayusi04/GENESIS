@@ -435,12 +435,16 @@ export interface SimulationStats {
   averagePlasticAcclimation: number;
   compatibilityDistribution: CompatibilityDistribution;
   adaptationHistory: AdaptationHistoryPoint[];
+  // Phase 7.4 Ecosystem Resilience, Biodiversity & Stability Monitoring
+  resilience: ResilienceMonitoringMetrics;
+  resilienceHistory: ResilienceHistoryPoint[];
+  extinctionHistory: ExtinctionRecord[];
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;
   averageLifespan: number;
   totalResources: number;
-  ecosystemHealth: number; // 0-100
+  ecosystemHealth: number; // 0-100 composite derived from stability, biodiversity, compatibility & resilience
   history: {
     timeStep: number;
     population: number;
@@ -457,6 +461,115 @@ export interface SimulationStats {
     avgDetectionRadius: number;
     species: Record<SpeciesType, number>;
   }[];
+}
+
+export type StabilityStatus = 'Stable' | 'Fluctuating' | 'Unstable' | 'Collapsed';
+
+export type SpeciesVulnerabilityStatus =
+  | 'Resilient'
+  | 'Moderate'
+  | 'Vulnerable'
+  | 'Critical'
+  | 'Extinct';
+
+export interface SpeciesResilienceProfile {
+  species: SpeciesType;
+  currentCount: number;
+  peakCount: number;
+  fluctuationCV: number;       // % coefficient of variation across recent window
+  avgCompatibility: number;    // 0 to 100
+  disturbanceDropPct: number;  // mean % drop during disturbances
+  vulnerabilityScore: number;  // 0 to 100 (higher = more vulnerable)
+  status: SpeciesVulnerabilityStatus;
+  bottlenecked: boolean;       // true when in temporary severe decline but count > 0
+  extinct: boolean;
+}
+
+export interface ExtinctionRecord {
+  id: string;
+  species: SpeciesType | 'Total Ecosystem';
+  isTotalCollapse: boolean;
+  tick: number;
+  timestamp: string;
+  generationAtExtinction: number;
+  peakPopulation: number;
+  previousCount: number;
+  activeEventType: EnvironmentalEventType | null;
+  biodiversityBefore: number;
+  biodiversityAfter: number;
+  richnessAfter: number;
+  biodiversityLoss: number;
+  passedThroughDecline: boolean;
+  reintroduced: boolean;
+  cause: string;
+}
+
+export interface ResilienceDisturbanceSummary {
+  eventId: string;
+  eventType: EnvironmentalEventType;
+  severity: 'Mild' | 'Moderate' | 'Severe';
+  intensity: number;
+  startTick: number;
+  endTick: number | null;
+  popBefore: number;
+  popMinDuring: number;
+  popEnd: number | null;
+  popPostRecovery: number | null;
+  biodiversityBefore: number;
+  biodiversityMinDuring: number;
+  biodiversityPostRecovery: number | null;
+  stabilityBefore: number;
+  stabilityMinDuring: number;
+  stabilityPostRecovery: number | null;
+  resourcesBefore: number;
+  resourcesMinDuring: number;
+  recoveryTimeTicks: number | null; // ticks from endTick until pop >= 90% of popBefore
+  resistanceScore: number;          // 0 to 100
+  recoveryScore: number;            // 0 to 100
+  resilienceScore: number;          // 0 to 100
+}
+
+export interface GenerationBiodiversityPoint {
+  generation: number;
+  population: number;
+  speciesRichness: number;
+  shannonIndex: number;
+  evenness: number;
+  biodiversityIndex: number;
+}
+
+export interface ResilienceMonitoringMetrics {
+  ecosystemStabilityIndex: number; // 0 to 100
+  populationStabilityScore: number; // 0 to 100
+  speciesStabilityScore: number;    // 0 to 100
+  resourceStabilityScore: number;   // 0 to 100
+  populationCV: number;             // %
+  stabilityStatus: StabilityStatus;
+  instabilityReasons: string[];
+  speciesRichness: number;          // 0 to 4 living species
+  initialSpeciesRichness: number;
+  speciesDiversityLoss: number;     // initialRichness - currentRichness (>=0)
+  shannonIndex: number;             // H' = -sum(p_i ln p_i)
+  simpsonDiversity: number;         // 1 - sum(p_i^2)
+  evenness: number;                 // J' = H' / ln(S)
+  biodiversityIndex: number;        // 0 to 100 normalized H'/ln(S_max)
+  ecosystemResilienceIndex: number; // 0 to 100
+  meanRecoveryTimeTicks: number | null;
+  completedDisturbanceCount: number;
+  temporaryDeclinesActive: number;
+  extinctionCount: number;
+  speciesProfiles: SpeciesResilienceProfile[];
+  generationBiodiversity: GenerationBiodiversityPoint[];
+  disturbanceResilience: ResilienceDisturbanceSummary[];
+}
+
+export interface ResilienceHistoryPoint {
+  timeStep: number;
+  stabilityIndex: number;
+  biodiversityIndex: number;
+  resilienceIndex: number;
+  speciesRichness: number;
+  populationCV: number;
 }
 
 export interface SimulationLog {

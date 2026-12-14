@@ -60,12 +60,22 @@ import {
   evaluateEnvironmentalCompatibility,
   updatePlasticAcclimation,
 } from './adaptation';
+import {
+  cloneResilienceMetrics,
+  createInitialResilienceMonitor,
+  createResilienceHistoryPoint,
+  resetResilienceCounter,
+  ResilienceMonitorState,
+  stepResilienceMonitor,
+} from './resilience';
 import type {
   AdaptationHistoryPoint,
   EnvironmentContextSnapshot,
   EnvironmentalEvent,
   EnvironmentHistoryPoint,
+  ExtinctionRecord,
   GenerationSelectionStats,
+  ResilienceHistoryPoint,
   SelectionEvent,
 } from '../types/simulation';
 
@@ -384,7 +394,9 @@ export interface SimulationRuntimeState {
   environmentalEvents: EnvironmentalEvent[];
   environmentHistory: EnvironmentHistoryPoint[];
   adaptationHistory: AdaptationHistoryPoint[];
+  resilienceHistory: ResilienceHistoryPoint[];
   environmentDriver: EnvironmentDriverState;
+  resilienceMonitor: ResilienceMonitorState;
   lineageMap: Map<string, LineageNode>;
   generationTrackers: Map<number, GenerationTracker>;
   currentEnvironment: EnvironmentContextSnapshot;
@@ -512,6 +524,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   resetMutationCounter();
   resetSelectionCounter();
   resetEnvironmentCounter();
+  resetResilienceCounter();
   const rng = createSeededRng(config.randomSeed);
   const environmentDriver = createInitialDynamicEnvironment(config);
 
@@ -634,6 +647,27 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     createAdaptationHistoryPoint(0, organisms),
   ];
 
+  const resilienceMonitor = createInitialResilienceMonitor(
+    organisms,
+    resources.length,
+    environmentDriver.current,
+    diversity,
+    adaptationMetrics.averageCompatibility
+  );
+  const initRes = resilienceMonitor.latestMetrics;
+  const resilienceHistory: ResilienceHistoryPoint[] = [
+    createResilienceHistoryPoint(0, initRes),
+  ];
+  const initialHealthScore =
+    organisms.length === 0
+      ? 0
+      : Math.round(
+          0.35 * initRes.ecosystemStabilityIndex +
+            0.25 * initRes.biodiversityIndex +
+            0.25 * adaptationMetrics.averageCompatibility +
+            0.15 * initRes.ecosystemResilienceIndex
+        );
+
   const stats: SimulationStats = {
     timeStep: 0,
     totalPopulation: organisms.length,
@@ -670,18 +704,21 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     averagePlasticAcclimation: adaptationMetrics.averagePlasticAcclimation,
     compatibilityDistribution: adaptationMetrics.compatibilityDistribution,
     adaptationHistory,
+    resilience: cloneResilienceMetrics(initRes),
+    resilienceHistory,
+    extinctionHistory: [],
     speciesBreakdown: initialBreakdown,
     averageEnergy: avgEnergy,
     averageAge: 0,
     averageLifespan: 0,
     totalResources: resources.length,
-    ecosystemHealth: organisms.length > 0 ? 90 : 0,
+    ecosystemHealth: initialHealthScore,
     history: [
       {
         timeStep: 0,
         population: organisms.length,
         resources: resources.length,
-        health: organisms.length > 0 ? 90 : 0,
+        health: initialHealthScore,
         births: 0,
         mutations: 0,
         diversity,
@@ -718,7 +755,9 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     environmentalEvents: [],
     environmentHistory,
     adaptationHistory,
+    resilienceHistory,
     environmentDriver,
+    resilienceMonitor,
     lineageMap,
     generationTrackers,
     currentEnvironment,
@@ -1236,6 +1275,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   }
 
   // 5. Remove inactive/dead organisms & record selection mortality events
+  const recentCausesBySpecies: Partial<Record<SpeciesType, string>> = {};
   if (deadReasons.size > 0) {
     const timestamp = new Date().toLocaleTimeString();
     let writeIdx = 0;
@@ -1243,6 +1283,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       const reason = deadReasons.get(i);
       if (reason !== undefined) {
         const dead = organisms[i];
+        recentCausesBySpecies[dead.species] = reason;
         state.totalLifespanSum += dead.age;
         state.deceasedCount += 1;
 
@@ -1392,63 +1433,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   const totalReproducers = generationSelection.reduce((acc, g) => acc + g.reproducersCount, 0);
   const reproductiveSuccessRate = Math.round((totalReproducers / totalEver) * 100);
 
-  let healthScore = 92;
-  if (totalPopulation === 0) {
-    healthScore = 0;
-  } else {
-    if (totalPopulation < 6) healthScore -= 45;
-    if (env.toxicity > 30) healthScore -= (env.toxicity - 30) * 0.7;
-    if (Math.abs(env.effectiveTemperature - 22) > 10) healthScore -= (Math.abs(env.effectiveTemperature - 22) - 10) * 1.5;
-    if (env.waterAvailability < 30) healthScore -= (30 - env.waterAvailability) * 0.6;
-    if (avgEnergy < 45) healthScore -= (45 - avgEnergy) * 0.6;
-    if (resources.length < 15) healthScore -= 15;
-    healthScore = Math.max(5, Math.min(100, Math.round(healthScore)));
-  }
-
   const history = state.stats.history;
   const environmentHistory = state.environmentHistory;
   const adaptationHistory = state.adaptationHistory;
+  const resilienceHistory = state.resilienceHistory;
   const adaptationMetrics = computePopulationAdaptationMetrics(organisms);
-
-  if (newTimeStep % 15 === 0) {
-    history.push({
-      timeStep: newTimeStep,
-      population: totalPopulation,
-      resources: resources.length,
-      health: healthScore,
-      births: state.totalBirths,
-      mutations: state.totalMutations,
-      diversity: geneticDiversityIndex,
-      averageFitness,
-      survivalRate: overallSurvivalRate,
-      avgMovementSpeed: averageGeneticTraits.movementSpeed,
-      avgEnergyEfficiency: averageGeneticTraits.energyEfficiency,
-      avgEnvironmentalTolerance: averageGeneticTraits.environmentalTolerance,
-      avgDetectionRadius: averageGeneticTraits.resourceDetectionRadius,
-      species: { ...speciesBreakdown },
-    });
-    if (history.length > 60) {
-      history.shift();
-    }
-
-    environmentHistory.push({
-      timeStep: newTimeStep,
-      temperature: dynEnv.temperature,
-      waterAvailability: dynEnv.waterAvailability,
-      foodAvailability: dynEnv.foodAvailability,
-      humidity: dynEnv.humidity,
-      environmentalStability: dynEnv.environmentalStability,
-      eventType: dynEnv.activeEvent ? dynEnv.activeEvent.type : null,
-    });
-    if (environmentHistory.length > 80) {
-      environmentHistory.shift();
-    }
-
-    adaptationHistory.push(createAdaptationHistoryPoint(newTimeStep, organisms));
-    if (adaptationHistory.length > 80) {
-      adaptationHistory.shift();
-    }
-  }
 
   // 8. Update active disturbance & post-event recovery population metrics
   const speciesKeys: SpeciesType[] = [
@@ -1548,6 +1537,91 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     );
   }
 
+  // 9. Phase 7.4: Ecosystem Stability, Biodiversity, Resilience & Extinction Monitoring
+  const { metrics: resMetrics, newExtinctions } = stepResilienceMonitor(state.resilienceMonitor, {
+    tick: newTimeStep,
+    organisms,
+    speciesBreakdown,
+    resourcesCount: resources.length,
+    dynamicEnv: dynEnv,
+    averageCompatibility: adaptationMetrics.averageCompatibility,
+    geneticDiversityIndex,
+    recentCausesBySpecies,
+    startedEvent: envStep.startedEvent,
+    endedEvent: envStep.endedEvent,
+    completedRecoveryEvent: envStep.completedRecoveryEvent,
+    environmentalEvents: state.environmentalEvents,
+  });
+
+  for (let i = 0; i < newExtinctions.length; i++) {
+    const ext = newExtinctions[i];
+    addLog(
+      logs,
+      newTimeStep,
+      'warning',
+      ext.isTotalCollapse
+        ? `ECOSYSTEM COLLAPSE at tick #${newTimeStep}: living population fell to 0 (${ext.cause}).`
+        : `EXTINCTION DETECTED: ${ext.species} fell to 0 living specimens (peak ${ext.peakPopulation}, richness ${ext.richnessAfter}/4, cause: ${ext.cause}).`,
+      rng
+    );
+  }
+
+  // Composite ecosystem health derived mathematically from stability, biodiversity, compatibility & resilience
+  const healthScore =
+    totalPopulation === 0
+      ? 0
+      : Math.round(
+          0.35 * resMetrics.ecosystemStabilityIndex +
+            0.25 * resMetrics.biodiversityIndex +
+            0.25 * adaptationMetrics.averageCompatibility +
+            0.15 * resMetrics.ecosystemResilienceIndex
+        );
+
+  if (newTimeStep % 15 === 0) {
+    history.push({
+      timeStep: newTimeStep,
+      population: totalPopulation,
+      resources: resources.length,
+      health: healthScore,
+      births: state.totalBirths,
+      mutations: state.totalMutations,
+      diversity: geneticDiversityIndex,
+      averageFitness,
+      survivalRate: overallSurvivalRate,
+      avgMovementSpeed: averageGeneticTraits.movementSpeed,
+      avgEnergyEfficiency: averageGeneticTraits.energyEfficiency,
+      avgEnvironmentalTolerance: averageGeneticTraits.environmentalTolerance,
+      avgDetectionRadius: averageGeneticTraits.resourceDetectionRadius,
+      species: { ...speciesBreakdown },
+    });
+    if (history.length > 60) {
+      history.shift();
+    }
+
+    environmentHistory.push({
+      timeStep: newTimeStep,
+      temperature: dynEnv.temperature,
+      waterAvailability: dynEnv.waterAvailability,
+      foodAvailability: dynEnv.foodAvailability,
+      humidity: dynEnv.humidity,
+      environmentalStability: dynEnv.environmentalStability,
+      eventType: dynEnv.activeEvent ? dynEnv.activeEvent.type : null,
+    });
+    if (environmentHistory.length > 80) {
+      environmentHistory.shift();
+    }
+
+    adaptationHistory.push(createAdaptationHistoryPoint(newTimeStep, organisms));
+    if (adaptationHistory.length > 80) {
+      adaptationHistory.shift();
+    }
+
+    resilienceHistory.push(createResilienceHistoryPoint(newTimeStep, resMetrics));
+    if (resilienceHistory.length > 80) {
+      resilienceHistory.shift();
+    }
+  }
+
   state.stats = {
     timeStep: newTimeStep,
     totalPopulation,
@@ -1584,6 +1658,9 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     averagePlasticAcclimation: adaptationMetrics.averagePlasticAcclimation,
     compatibilityDistribution: adaptationMetrics.compatibilityDistribution,
     adaptationHistory,
+    resilience: cloneResilienceMetrics(resMetrics),
+    resilienceHistory,
+    extinctionHistory: state.resilienceMonitor.extinctionHistory.map(e => ({ ...e })),
     speciesBreakdown,
     averageEnergy: avgEnergy,
     averageAge: avgAge,

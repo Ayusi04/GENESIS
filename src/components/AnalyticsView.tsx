@@ -12,6 +12,7 @@ import {
   GENETIC_TRAIT_META,
 } from '../simulation/mutation';
 import { GENETIC_LIMITS } from '../simulation/genetics';
+import { ResilienceAnalyticsSection } from './ResilienceAnalyticsSection';
 import {
   Activity,
   BarChart3,
@@ -516,6 +517,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Phase 7.4: Ecosystem Stability, Biodiversity, Resilience & Extinction Monitoring */}
+      <ResilienceAnalyticsSection stats={stats} />
 
       {/* Phase 6: Generational Selection Table */}
       <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-4">

@@ -178,10 +178,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono text-white">{stats.ecosystemHealth}%</span>
             <span className={`text-xs font-mono ${stats.ecosystemHealth > 70 ? 'text-emerald-400' : 'text-amber-400'}`}>
-              {stats.ecosystemHealth > 70 ? 'Stable' : stats.ecosystemHealth > 35 ? 'Stressed' : 'Critical'}
+              {stats.resilience?.stabilityStatus ?? (stats.ecosystemHealth > 70 ? 'Stable' : stats.ecosystemHealth > 35 ? 'Stressed' : 'Critical')}
             </span>
           </div>
-          <div className="mt-3 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+          <div className="mt-2 text-[10px] font-mono text-slate-400 flex justify-between">
+            <span>Stability: {stats.resilience?.ecosystemStabilityIndex ?? 0}%</span>
+            <span>Biodiversity: {stats.resilience?.biodiversityIndex ?? 0}%</span>
+            <span>Resilience: {stats.resilience?.ecosystemResilienceIndex ?? 0}%</span>
+          </div>
+          <div className="mt-2 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
             <div 
               className={`h-full rounded-full ${stats.ecosystemHealth > 70 ? 'bg-emerald-500' : 'bg-amber-500'}`} 
               style={{ width: `${stats.ecosystemHealth}%` }}
