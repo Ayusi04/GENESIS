@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AdaptationHistoryPoint,
   EnvironmentalEvent,
   EnvironmentalEventType,
   EnvironmentHistoryPoint,
@@ -19,6 +20,7 @@ import {
   CloudLightning,
   Clock,
   Activity,
+  Dna,
 } from 'lucide-react';
 
 interface EnvironmentViewProps {
@@ -99,9 +101,9 @@ function getEventAccent(type: EnvironmentalEventType): {
   }
 }
 
-function buildPolyline(
-  points: EnvironmentHistoryPoint[],
-  getValue: (p: EnvironmentHistoryPoint) => number,
+function buildPolylineGeneric<T>(
+  points: T[],
+  getValue: (p: T) => number,
   minVal: number,
   maxVal: number,
   width: number,
@@ -124,6 +126,19 @@ function buildPolyline(
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
+}
+
+function buildPolyline(
+  points: EnvironmentHistoryPoint[],
+  getValue: (p: EnvironmentHistoryPoint) => number,
+  minVal: number,
+  maxVal: number,
+  width: number,
+  height: number,
+  padX: number,
+  padY: number
+): string {
+  return buildPolylineGeneric(points, getValue, minVal, maxVal, width, height, padX, padY);
 }
 
 export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
@@ -149,6 +164,14 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
 
   const tempLine = buildPolyline(history, p => p.temperature, -5, 55, chartW, chartH, padX, padY);
   const foodLine = buildPolyline(history, p => p.foodAvailability, 20, 200, chartW, chartH, padX, padY);
+
+  const adaptHistory: AdaptationHistoryPoint[] = stats.adaptationHistory || [];
+  const compatLine = buildPolylineGeneric(adaptHistory, p => p.averageCompatibility, 0, 100, chartW, chartH, padX, padY);
+  const geneticAdaptLine = buildPolylineGeneric(adaptHistory, p => p.averageGeneticAdaptation, 0, 100, chartW, chartH, padX, padY);
+  const optimalShareLine = buildPolylineGeneric(adaptHistory, p => p.optimalShare, 0, 100, chartW, chartH, padX, padY);
+  const latestAdapt = adaptHistory[adaptHistory.length - 1];
+  const dist = stats.compatibilityDistribution;
+  const distTotal = Math.max(1, dist.optimal + dist.adapted + dist.strained + dist.incompatible);
 
   const eventProgressPct = activeEvent
     ? Math.round(
@@ -645,6 +668,167 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
               <span>Coupled thermal-hydration response</span>
               <span>Tick #{history[history.length - 1]?.timeStep ?? stats.timeStep}</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Population Environmental Adaptation & Compatibility Telemetry */}
+      <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Dna className="w-4 h-4 text-emerald-400" />
+              Population Environmental Adaptation & Compatibility
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Tracks trait-based organism compatibility across temperature, water, resources, and humidity — separating inherited genetic fit from temporary plastic acclimation.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-emerald-300">
+            {stats.totalPopulation} active organisms
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-1.5">
+            <div className="text-[10px] text-slate-400 uppercase">Realized Compatibility</div>
+            <div className="text-2xl font-bold text-emerald-400">{stats.averageCompatibility}%</div>
+            <div className="text-[11px] text-slate-400">Genetic + plastic acclimation</div>
+          </div>
+
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-1.5">
+            <div className="text-[10px] text-slate-400 uppercase">Inherited Genetic Fit</div>
+            <div className="text-2xl font-bold text-cyan-300">{stats.averageGeneticAdaptation}%</div>
+            <div className="text-[11px] text-slate-400">Heritable trait alignment only</div>
+          </div>
+
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-1.5">
+            <div className="text-[10px] text-slate-400 uppercase">Plastic Acclimation Gain</div>
+            <div className="text-2xl font-bold text-amber-300">+{stats.averagePlasticAcclimation}%</div>
+            <div className="text-[11px] text-slate-400">Temporary non-heritable shift</div>
+          </div>
+
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-1.5">
+            <div className="text-[10px] text-slate-400 uppercase">Mean Axis Scores</div>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] pt-0.5">
+              <span className="text-slate-400">Temp: <span className="text-white">{latestAdapt?.avgTemperatureScore ?? stats.averageCompatibility}%</span></span>
+              <span className="text-slate-400">Water: <span className="text-white">{latestAdapt?.avgWaterScore ?? stats.averageCompatibility}%</span></span>
+              <span className="text-slate-400">Food: <span className="text-white">{latestAdapt?.avgResourceScore ?? stats.averageCompatibility}%</span></span>
+              <span className="text-slate-400">Humid: <span className="text-white">{latestAdapt?.avgHumidityScore ?? stats.averageCompatibility}%</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Historical Adaptation Trend SVG */}
+          <div className="lg:col-span-2 bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs font-mono text-slate-200 font-semibold">
+                Historical Adaptation Trajectory (Realized vs Inherited Genetic)
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[10px] font-mono">
+                <span className="flex items-center gap-1.5 text-emerald-300">
+                  <span className="w-2.5 h-0.5 bg-emerald-400 inline-block" /> Realized Compat
+                </span>
+                <span className="flex items-center gap-1.5 text-cyan-300">
+                  <span className="w-2.5 h-0.5 bg-cyan-400 inline-block" /> Genetic Fit
+                </span>
+                <span className="flex items-center gap-1.5 text-purple-300">
+                  <span className="w-2.5 h-0.5 bg-purple-400 inline-block" /> Optimal Share %
+                </span>
+              </div>
+            </div>
+
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-44 overflow-visible">
+              {[0, 25, 50, 75, 100].map(val => {
+                const y = padY + (chartH - padY * 2) * (1 - val / 100);
+                return (
+                  <g key={val}>
+                    <line
+                      x1={padX}
+                      y1={y}
+                      x2={chartW - padX}
+                      y2={y}
+                      stroke="#1e293b"
+                      strokeDasharray="3 3"
+                    />
+                    <text
+                      x={padX - 6}
+                      y={y + 3}
+                      textAnchor="end"
+                      className="fill-slate-500 text-[9px] font-mono"
+                    >
+                      {val}%
+                    </text>
+                  </g>
+                );
+              })}
+
+              {adaptHistory.length >= 2 && (
+                <>
+                  <polyline
+                    fill="none"
+                    stroke="#a78bfa"
+                    strokeWidth="1.8"
+                    strokeDasharray="4 3"
+                    strokeLinejoin="round"
+                    points={optimalShareLine}
+                  />
+                  <polyline
+                    fill="none"
+                    stroke="#22d3ee"
+                    strokeWidth="2.2"
+                    strokeLinejoin="round"
+                    points={geneticAdaptLine}
+                  />
+                  <polyline
+                    fill="none"
+                    stroke="#10b981"
+                    strokeWidth="2.4"
+                    strokeLinejoin="round"
+                    points={compatLine}
+                  />
+                </>
+              )}
+            </svg>
+            <div className="flex justify-between text-[10px] font-mono text-slate-500 px-2">
+              <span>Tick #{adaptHistory[0]?.timeStep ?? 0}</span>
+              <span>
+                {adaptHistory.length < 2
+                  ? 'Collecting adaptation checkpoints...'
+                  : 'Gap between emerald and cyan reflects temporary acclimation'}
+              </span>
+              <span>Tick #{adaptHistory[adaptHistory.length - 1]?.timeStep ?? stats.timeStep}</span>
+            </div>
+          </div>
+
+          {/* Population Compatibility Distribution */}
+          <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-4 space-y-3 font-mono text-xs">
+            <div className="text-slate-200 font-semibold">Compatibility Tiers</div>
+            {[
+              { label: 'Optimal (75–100%)', count: dist.optimal, color: 'bg-emerald-500', text: 'text-emerald-300' },
+              { label: 'Adapted (55–74%)', count: dist.adapted, color: 'bg-cyan-500', text: 'text-cyan-300' },
+              { label: 'Strained (35–54%)', count: dist.strained, color: 'bg-amber-500', text: 'text-amber-300' },
+              { label: 'Incompatible (<35%)', count: dist.incompatible, color: 'bg-red-500', text: 'text-red-300' },
+            ].map(tier => {
+              const pct = stats.totalPopulation > 0 ? Math.round((tier.count / distTotal) * 100) : 0;
+              return (
+                <div key={tier.label} className="space-y-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className={tier.text}>{tier.label}</span>
+                    <span className="text-slate-300">
+                      {tier.count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-900 rounded-full h-2 overflow-hidden border border-slate-800">
+                    <div
+                      className={`h-full rounded-full transition-all ${tier.color}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

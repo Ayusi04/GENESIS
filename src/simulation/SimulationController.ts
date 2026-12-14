@@ -19,6 +19,10 @@ import {
   stepSimulation,
 } from './engine';
 import { evaluateOrganismFitness } from './selection';
+import {
+  computePopulationAdaptationMetrics,
+  evaluateEnvironmentalCompatibility,
+} from './adaptation';
 
 export interface SimulationUISnapshot {
   stats: SimulationStats;
@@ -309,6 +313,10 @@ export class SimulationController {
       null,
       this.runtime.stats.timeStep
     );
+    newOrg.compatibility = evaluateEnvironmentalCompatibility(
+      newOrg,
+      this.runtime.currentEnvironment
+    );
     const fb = evaluateOrganismFitness(newOrg, this.runtime.currentEnvironment, this.config);
     newOrg.fitnessBreakdown = fb;
     newOrg.fitnessScore = fb.overall;
@@ -402,6 +410,8 @@ export class SimulationController {
             : null,
         },
         environmentHistory: this.runtime.stats.environmentHistory.map(p => ({ ...p })),
+        compatibilityDistribution: { ...this.runtime.stats.compatibilityDistribution },
+        adaptationHistory: this.runtime.stats.adaptationHistory.map(p => ({ ...p })),
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],
@@ -416,6 +426,8 @@ export class SimulationController {
         geneticProfile: { ...o.geneticProfile },
         inheritedProfile: { ...o.inheritedProfile },
         fitnessBreakdown: { ...o.fitnessBreakdown },
+        acclimation: { ...o.acclimation },
+        compatibility: { ...o.compatibility },
         mutatedTraits: [...o.mutatedTraits],
         offspringIds: [...o.offspringIds],
       })),
@@ -428,6 +440,8 @@ export class SimulationController {
             geneticProfile: { ...selectedRaw.geneticProfile },
             inheritedProfile: { ...selectedRaw.inheritedProfile },
             fitnessBreakdown: { ...selectedRaw.fitnessBreakdown },
+            acclimation: { ...selectedRaw.acclimation },
+            compatibility: { ...selectedRaw.compatibility },
             mutatedTraits: [...selectedRaw.mutatedTraits],
             offspringIds: [...selectedRaw.offspringIds],
           }
@@ -484,6 +498,11 @@ export class SimulationController {
     this.runtime.stats.maxGeneration = maxGen;
     this.runtime.stats.averageEnergy = organisms.length > 0 ? Math.round(eSum / organisms.length) : 0;
     this.runtime.stats.averageAge = organisms.length > 0 ? Math.round(aSum / organisms.length) : 0;
+    const adapt = computePopulationAdaptationMetrics(organisms);
+    this.runtime.stats.averageCompatibility = adapt.averageCompatibility;
+    this.runtime.stats.averageGeneticAdaptation = adapt.averageGeneticAdaptation;
+    this.runtime.stats.averagePlasticAcclimation = adapt.averagePlasticAcclimation;
+    this.runtime.stats.compatibilityDistribution = adapt.compatibilityDistribution;
     this.runtime.stats.totalResources = this.runtime.resources.length;
   }
 }

@@ -14,7 +14,7 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSpecies, setSelectedSpecies] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'age' | 'energy' | 'generation' | 'food'>('age');
+  const [sortBy, setSortBy] = useState<'age' | 'energy' | 'generation' | 'food' | 'compatibility'>('age');
 
   const speciesList: SpeciesType[] = ['Photovore Alpha', 'Omnivore Beta', 'Apex Carnivore', 'Drifter Stalker'];
 
@@ -29,6 +29,7 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
       if (sortBy === 'energy') return b.energy - a.energy;
       if (sortBy === 'generation') return b.generation - a.generation;
       if (sortBy === 'food') return b.foodEaten - a.foodEaten;
+      if (sortBy === 'compatibility') return (b.compatibility?.overall ?? 0) - (a.compatibility?.overall ?? 0);
       return 0;
     });
 
@@ -81,6 +82,7 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
           >
             <option value="age">Sort by Age</option>
             <option value="energy">Sort by Energy</option>
+            <option value="compatibility">Sort by Env Compatibility</option>
             <option value="generation">Sort by Generation</option>
             <option value="food">Sort by Food Consumed</option>
           </select>
@@ -120,6 +122,19 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#090d16] border border-[#1e293b] text-blue-300">
                       Gen #{org.generation}
                     </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                        org.compatibility.status === 'Optimal'
+                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                          : org.compatibility.status === 'Adapted'
+                          ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'
+                          : org.compatibility.status === 'Strained'
+                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          : 'bg-red-500/15 border-red-500/35 text-red-300'
+                      }`}
+                    >
+                      {org.compatibility.status} {org.compatibility.overall}%
+                    </span>
                     {org.mutationCount > 0 && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 border border-purple-500/30 text-purple-300">
                         {org.mutationCount} mut
@@ -141,11 +156,11 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                   </div>
 
                   <div className="flex justify-between text-[11px] text-slate-400 pt-1">
-                    <span>Pos: ({Math.round(org.x)}, {Math.round(org.y)})</span>
-                    <span>Spd: {org.speed.toFixed(2)} • {Math.round((org.direction * 180) / Math.PI)}°</span>
+                    <span>Genetic Fit: <span className="text-cyan-300">{org.compatibility.geneticAdaptationScore}%</span></span>
+                    <span>Plasticity: <span className="text-amber-300">+{org.compatibility.plasticityGain}%</span></span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                  <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                       <div className="text-slate-500 text-[10px]">Age</div>
                       <div className="text-white font-bold mt-0.5">{org.age}</div>
@@ -153,6 +168,10 @@ export const OrganismsView: React.FC<OrganismsViewProps> = ({
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                       <div className="text-slate-500 text-[10px]">Fitness</div>
                       <div className="text-cyan-400 font-bold mt-0.5">{org.fitnessScore}</div>
+                    </div>
+                    <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
+                      <div className="text-slate-500 text-[10px]">Compat</div>
+                      <div className="text-emerald-400 font-bold mt-0.5">{org.compatibility.overall}%</div>
                     </div>
                     <div className="bg-[#090d16] p-2 rounded-xl border border-[#1e293b]">
                       <div className="text-slate-500 text-[10px]">Food</div>

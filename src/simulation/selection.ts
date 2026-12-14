@@ -7,6 +7,7 @@ import {
   SimulationConfig,
 } from '../types/simulation';
 import { GENETIC_LIMITS } from './genetics';
+import { evaluateEnvironmentalCompatibility } from './adaptation';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -160,7 +161,11 @@ export function evaluateOrganismFitness(
     efficiencyRaw = clamp01(0.45 * effNorm + 0.55 * paceMatch);
   }
 
-  // 2. Environmental Tolerance fit (context: temp deviation, toxicity, stability, water & humidity)
+  // 2. Environmental Tolerance & Compatibility fit (temp, water, humidity, toxicity, stability)
+  const compat = org.compatibility ?? evaluateEnvironmentalCompatibility(org, env);
+  const compatBiomeFit =
+    (compat.temperatureScore * 0.36 + compat.waterScore * 0.36 + compat.humidityScore * 0.28) / 100;
+
   const tempHardship = clamp01(Math.abs(env.effectiveTemperature - 22) / 18);
   const toxHardship = clamp01(env.toxicity / 85);
   const instabilityHardship = clamp01((1 - env.environmentalStability) * 0.9);
@@ -176,17 +181,19 @@ export function evaluateOrganismFitness(
 
   let toleranceRaw: number;
   if (envHardship > 0.2) {
-    // Harsh or unstable conditions reward high environmentalTolerance
+    // Harsh or unstable conditions reward high environmentalTolerance & trait compatibility
     const neededTol = clamp01(0.28 + envHardship * 0.72);
     const shortfall = Math.max(0, neededTol - tolNorm);
-    toleranceRaw = clamp01(1 - shortfall * 1.25);
+    const baseTol = clamp01(1 - shortfall * 1.25);
+    toleranceRaw = clamp01(baseTol * 0.45 + compatBiomeFit * 0.55);
   } else {
     // Benign & stable habitat: excessive stress tolerance carries a subtle maintenance cost
     const overSpecCost = Math.max(0, tolNorm - 0.72) * 0.38;
-    toleranceRaw = clamp01(0.86 + tolNorm * 0.12 - overSpecCost);
+    const baseTol = clamp01(0.86 + tolNorm * 0.12 - overSpecCost);
+    toleranceRaw = clamp01(baseTol * 0.65 + compatBiomeFit * 0.35);
   }
 
-  // 3. Resource Detection fit (context: distribution mode & food availability)
+  // 3. Resource Detection & Requirement fit (context: distribution mode & food availability)
   let detectionRaw: number;
   if (env.resourceDistribution === 'sparse' || env.resourceDistribution === 'clustered' || scarcity > 0.4) {
     // Patchy or sparse resources strongly reward broad detection radius & exploration
@@ -197,6 +204,7 @@ export function evaluateOrganismFitness(
     const optimalRadiusDiff = Math.abs(detNorm - 0.48);
     detectionRaw = clamp01(0.95 - optimalRadiusDiff * 0.55);
   }
+  detectionRaw = clamp01(detectionRaw * 0.72 + (compat.resourceScore / 100) * 0.28);
 
   // 4. Survival duration & physiological vigor (energy + health + realized age + crowding match)
   const energyRatio = clamp01(org.energy / Math.max(1, org.maxEnergy));
@@ -274,27 +282,42 @@ export function evaluateProbabilisticSelectionHazard(
   }
 
   const fitnessNorm = clamp01(org.fitnessScore / 100);
+  const compatNorm = clamp01((org.compatibility?.overall ?? 60) / 100);
   const stressNorm = clamp01(stressPercent / 100);
   const energyRatio = clamp01(org.energy / Math.max(1, org.maxEnergy));
 
-  // Only meaningfully apply selective mortality hazard when environmental stress,
+  // Only meaningfully apply selective mortality hazard when environmental mismatch, stress,
   // crowding, or low energy vulnerability exists — plus slight stochastic baseline hazard.
-  const mismatch = clamp01(1 - fitnessNorm);
-  const vulnerability = clamp01(0.45 * stressNorm + 0.35 * (1 - energyRatio) + 0.2 * clamp01(env.populationDensity - 0.5));
+  const mismatch = clamp01((1 - fitnessNorm) * 0.58 + (1 - compatNorm) * 0.42);
+  const vulnerability = clamp01(
+    0.42 * stressNorm +
+      0.28 * (1 - energyRatio) +
+      0.16 * (1 - compatNorm) +
+      0.14 * clamp01(env.populationDensity - 0.5)
+  );
 
   // Base per-tick probability kept calibrated so organisms live reasonable lifespans
   // while selection measurably shapes generation survival curves.
   const intensity = clamp(env.selectionIntensity, 0, 2.0);
   const selectiveHazard =
-    intensity * (0.00018 + Math.pow(mismatch, 1.55) * vulnerability * 0.0042);
+    intensity * (0.00016 + Math.pow(mismatch, 1.5) * vulnerability * 0.0044);
 
   // Even the fittest organism can suffer a rare stochastic hazard under high stress
   const stochasticFloor = intensity * stressNorm * 0.00012;
-  const totalHazard = Math.min(0.03, selectiveHazard + stochasticFloor);
+  const totalHazard = Math.min(0.032, selectiveHazard + stochasticFloor);
 
   if (rng() < totalHazard) {
+    const c = org.compatibility;
     let cause = 'Stochastic environmental hazard';
-    if (Math.abs(env.effectiveTemperature - 22) > 9 && org.geneticProfile.environmentalTolerance < 0.6) {
+    if (c && c.waterScore < 35) {
+      cause = `Water-requirement incompatibility (${env.waterAvailability.toFixed(0)}% vs ${c.waterRequirement}% req)`;
+    } else if (c && c.temperatureScore < 35) {
+      cause = `Thermal incompatibility (${env.effectiveTemperature}°C vs ${c.thermalOptimum}°C opt)`;
+    } else if (c && c.humidityScore < 35) {
+      cause = `Humidity intolerance (${env.humidity.toFixed(0)}% vs ${c.humidityOptimum}% opt)`;
+    } else if (c && c.resourceScore < 35 && energyRatio < 0.45) {
+      cause = 'Resource-demand mismatch under scarcity';
+    } else if (Math.abs(env.effectiveTemperature - 22) > 9 && org.geneticProfile.environmentalTolerance < 0.6) {
       cause = `Thermal selection stress (${env.effectiveTemperature}°C)`;
     } else if (env.waterAvailability < 32 && org.geneticProfile.environmentalTolerance < 0.65) {
       cause = `Dehydration & arid selection stress (${env.waterAvailability}% water)`;
@@ -313,7 +336,7 @@ export function evaluateProbabilisticSelectionHazard(
 
 /**
  * Computes context-dependent reproduction probability multiplier.
- * Higher fitness & energy reserves raise probability, crowding suppresses it,
+ * Higher fitness, compatibility & energy reserves raise probability, crowding suppresses it,
  * never guaranteeing 100% deterministic reproduction.
  */
 export function computeSelectionReproductionMultiplier(
@@ -322,21 +345,24 @@ export function computeSelectionReproductionMultiplier(
   env: EnvironmentContextSnapshot
 ): number {
   const avgFitness = (parentA.fitnessScore + parentB.fitnessScore) / 200; // 0..1
+  const avgCompat =
+    ((parentA.compatibility?.overall ?? 60) + (parentB.compatibility?.overall ?? 60)) / 200; // 0..1
   const avgEnergyRatio =
     (parentA.energy / Math.max(1, parentA.maxEnergy) +
       parentB.energy / Math.max(1, parentB.maxEnergy)) /
     2;
 
   const intensity = clamp(env.selectionIntensity, 0, 2.0);
-  // Fitness & energy modulate reproduction odds proportionally to selectionIntensity
-  const fitnessFactor = 1 + intensity * (avgFitness - 0.5) * 0.9;
+  // Fitness & environmental compatibility modulate reproduction odds
+  const fitnessFactor = 1 + intensity * (avgFitness - 0.5) * 0.85;
+  const compatFactor = 0.72 + avgCompat * 0.52;
   const energyFactor = 0.55 + avgEnergyRatio * 0.75;
   const densitySuppression =
     env.populationDensity > 0.75
       ? Math.max(0.25, 1 - (env.populationDensity - 0.75) * 0.65)
       : 1.0;
 
-  return clamp(fitnessFactor * energyFactor * densitySuppression, 0.15, 1.85);
+  return clamp(fitnessFactor * compatFactor * energyFactor * densitySuppression, 0.15, 1.85);
 }
 
 export function createSelectionEvent(params: {

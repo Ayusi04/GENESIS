@@ -65,6 +65,49 @@ export interface FitnessBreakdown {
   contextSummary: string;
 }
 
+export type CompatibilityStatus = 'Optimal' | 'Adapted' | 'Strained' | 'Incompatible';
+
+export interface PlasticAcclimationState {
+  thermalAcclimation: number;     // -3.5 to +3.5 C non-inherited temporary shift
+  hydrationConservation: number;  // 0 to 0.16 non-inherited water-saving adjustment
+  behavioralResponse: string;     // current temporary environmental response
+}
+
+export interface EnvironmentalCompatibility {
+  overall: number;                // 0 to 100 realized compatibility (genetic + acclimation)
+  geneticAdaptationScore: number; // 0 to 100 pure inherited genetic fit
+  plasticityGain: number;         // temporary acclimation contribution (overall - geneticAdaptationScore)
+  temperatureScore: number;       // 0 to 100
+  waterScore: number;             // 0 to 100
+  resourceScore: number;          // 0 to 100
+  humidityScore: number;          // 0 to 100
+  thermalOptimum: number;         // organism preferred temperature (C)
+  waterRequirement: number;       // organism water threshold (%)
+  resourceRequirement: number;    // organism metabolic resource demand (0-100%)
+  humidityOptimum: number;        // organism preferred humidity (%)
+  status: CompatibilityStatus;
+}
+
+export interface CompatibilityDistribution {
+  optimal: number;
+  adapted: number;
+  strained: number;
+  incompatible: number;
+}
+
+export interface AdaptationHistoryPoint {
+  timeStep: number;
+  averageCompatibility: number;
+  averageGeneticAdaptation: number;
+  averagePlasticAcclimation: number;
+  optimalShare: number;
+  incompatibleShare: number;
+  avgTemperatureScore: number;
+  avgWaterScore: number;
+  avgResourceScore: number;
+  avgHumidityScore: number;
+}
+
 export type TrendDirection = 'rising' | 'falling' | 'stable';
 
 export type EnvironmentalEventType =
@@ -158,6 +201,8 @@ export interface GenerationSelectionStats {
   reproducersCount: number;      // unique organisms in this gen that reproduced
   reproductiveSuccessRate: number; // % of this gen that reproduced
   averageFitness: number;        // 0 to 100
+  averageCompatibility: number;  // 0 to 100
+  averageGeneticAdaptation: number; // 0 to 100 pure inherited adaptation
   averageMovementSpeed: number;
   averageEnergyEfficiency: number;
   averageEnvironmentalTolerance: number;
@@ -264,6 +309,8 @@ export interface Organism {
   personality: PersonalityTraits;
   fitnessScore: number;            // 0 to 100 live context-dependent fitness
   fitnessBreakdown: FitnessBreakdown;
+  acclimation: PlasticAcclimationState;
+  compatibility: EnvironmentalCompatibility;
   state: BehaviourState;
   stateTicks: number;         // ticks spent in current state
   currentActivity: string;    // live description of current autonomous action
@@ -343,6 +390,12 @@ export interface SimulationStats {
   // Phase 7.1 Dynamic Environment Telemetry
   environment: DynamicEnvironmentState;
   environmentHistory: EnvironmentHistoryPoint[];
+  // Phase 7.2 Environmental Adaptation Telemetry
+  averageCompatibility: number;
+  averageGeneticAdaptation: number;
+  averagePlasticAcclimation: number;
+  compatibilityDistribution: CompatibilityDistribution;
+  adaptationHistory: AdaptationHistoryPoint[];
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;

@@ -843,6 +843,72 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Environmental Compatibility & Adaptation Breakdown */}
+                <div className="bg-[#090d16] border border-emerald-500/25 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-emerald-300 font-bold">ENV COMPATIBILITY</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${
+                        selectedOrganism.compatibility.status === 'Optimal'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : selectedOrganism.compatibility.status === 'Adapted'
+                          ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                          : selectedOrganism.compatibility.status === 'Strained'
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-red-500/15 border-red-500/40 text-red-300'
+                      }`}
+                    >
+                      {selectedOrganism.compatibility.status} ({selectedOrganism.compatibility.overall}%)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                    <div className="bg-[#0e1526] rounded p-1.5 flex items-center justify-between">
+                      <span className="text-slate-400">Genetic Fit:</span>
+                      <span className="text-cyan-300 font-bold">
+                        {selectedOrganism.compatibility.geneticAdaptationScore}%
+                      </span>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1.5 flex items-center justify-between">
+                      <span className="text-slate-400">Acclimation:</span>
+                      <span className="text-amber-300 font-bold">
+                        +{selectedOrganism.compatibility.plasticityGain}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-[10px] text-slate-400 font-mono truncate">
+                    Response: <span className="text-slate-200">{selectedOrganism.acclimation.behavioralResponse}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[9px] font-mono">
+                    <div className="bg-[#0e1526] rounded p-1.5">
+                      <div className="flex justify-between text-slate-400">
+                        <span>Temp ({selectedOrganism.compatibility.thermalOptimum}°C opt)</span>
+                        <span className="text-white font-bold">{selectedOrganism.compatibility.temperatureScore}%</span>
+                      </div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1.5">
+                      <div className="flex justify-between text-slate-400">
+                        <span>Water ({selectedOrganism.compatibility.waterRequirement}% req)</span>
+                        <span className="text-white font-bold">{selectedOrganism.compatibility.waterScore}%</span>
+                      </div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1.5">
+                      <div className="flex justify-between text-slate-400">
+                        <span>Resource ({selectedOrganism.compatibility.resourceRequirement}% dem)</span>
+                        <span className="text-white font-bold">{selectedOrganism.compatibility.resourceScore}%</span>
+                      </div>
+                    </div>
+                    <div className="bg-[#0e1526] rounded p-1.5">
+                      <div className="flex justify-between text-slate-400">
+                        <span>Humidity ({selectedOrganism.compatibility.humidityOptimum}% opt)</span>
+                        <span className="text-white font-bold">{selectedOrganism.compatibility.humidityScore}%</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Genetic Profile vs Gen 0 Baseline */}

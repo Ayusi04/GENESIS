@@ -52,7 +52,15 @@ import {
   resetEnvironmentCounter,
   stepDynamicEnvironment,
 } from './environment';
+import {
+  computePopulationAdaptationMetrics,
+  createAdaptationHistoryPoint,
+  createDefaultAcclimation,
+  evaluateEnvironmentalCompatibility,
+  updatePlasticAcclimation,
+} from './adaptation';
 import type {
+  AdaptationHistoryPoint,
   EnvironmentContextSnapshot,
   EnvironmentalEvent,
   EnvironmentHistoryPoint,
@@ -290,6 +298,21 @@ export function spawnOrganism(
       reproductiveScore: 50,
       contextSummary: 'Initializing environmental fit',
     },
+    acclimation: createDefaultAcclimation(),
+    compatibility: {
+      overall: 70,
+      geneticAdaptationScore: 70,
+      plasticityGain: 0,
+      temperatureScore: 70,
+      waterScore: 70,
+      resourceScore: 70,
+      humidityScore: 70,
+      thermalOptimum: 22,
+      waterRequirement: 30,
+      resourceRequirement: 45,
+      humidityOptimum: 55,
+      status: 'Adapted',
+    },
     state: 'EXPLORING',
     stateTicks: 0,
     currentActivity: parentIds
@@ -356,6 +379,7 @@ export interface SimulationRuntimeState {
   selectionHistory: SelectionEvent[];
   environmentalEvents: EnvironmentalEvent[];
   environmentHistory: EnvironmentHistoryPoint[];
+  adaptationHistory: AdaptationHistoryPoint[];
   environmentDriver: EnvironmentDriverState;
   lineageMap: Map<string, LineageNode>;
   generationTrackers: Map<number, GenerationTracker>;
@@ -421,6 +445,17 @@ function buildGenerationSelectionStats(
       living.length > 0
         ? Math.round(living.reduce((s, o) => s + o.fitnessScore, 0) / living.length)
         : 0;
+    const avgCompatibility =
+      living.length > 0
+        ? Math.round(living.reduce((s, o) => s + (o.compatibility?.overall ?? 50), 0) / living.length)
+        : 0;
+    const avgGeneticAdaptation =
+      living.length > 0
+        ? Math.round(
+            living.reduce((s, o) => s + (o.compatibility?.geneticAdaptationScore ?? 50), 0) /
+              living.length
+          )
+        : 0;
     const diversity = computeGeneticDiversityIndex(living);
 
     return {
@@ -433,6 +468,8 @@ function buildGenerationSelectionStats(
       reproducersCount: t.reproducers.size,
       reproductiveSuccessRate: reproSuccessRate,
       averageFitness: avgFitness,
+      averageCompatibility: avgCompatibility,
+      averageGeneticAdaptation: avgGeneticAdaptation,
       averageMovementSpeed: avgTraits.movementSpeed,
       averageEnergyEfficiency: avgTraits.energyEfficiency,
       averageEnvironmentalTolerance: avgTraits.environmentalTolerance,
@@ -549,6 +586,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   const envStress = computeEnvironmentalStressPercent(currentEnvironment, config);
 
   for (let i = 0; i < organisms.length; i++) {
+    organisms[i].compatibility = evaluateEnvironmentalCompatibility(organisms[i], currentEnvironment);
     const fb = evaluateOrganismFitness(organisms[i], currentEnvironment, config);
     organisms[i].fitnessBreakdown = fb;
     organisms[i].fitnessScore = fb.overall;
@@ -587,6 +625,11 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     },
   ];
 
+  const adaptationMetrics = computePopulationAdaptationMetrics(organisms);
+  const adaptationHistory: AdaptationHistoryPoint[] = [
+    createAdaptationHistoryPoint(0, organisms),
+  ];
+
   const stats: SimulationStats = {
     timeStep: 0,
     totalPopulation: organisms.length,
@@ -614,6 +657,11 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     generationSelection,
     environment: { ...environmentDriver.current, activeEvent: null },
     environmentHistory,
+    averageCompatibility: adaptationMetrics.averageCompatibility,
+    averageGeneticAdaptation: adaptationMetrics.averageGeneticAdaptation,
+    averagePlasticAcclimation: adaptationMetrics.averagePlasticAcclimation,
+    compatibilityDistribution: adaptationMetrics.compatibilityDistribution,
+    adaptationHistory,
     speciesBreakdown: initialBreakdown,
     averageEnergy: avgEnergy,
     averageAge: 0,
@@ -661,6 +709,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     selectionHistory: [],
     environmentalEvents: [],
     environmentHistory,
+    adaptationHistory,
     environmentDriver,
     lineageMap,
     generationTrackers,
@@ -767,6 +816,7 @@ export function reproduceParents(
   parentA.offspringCount += 1;
   parentB.offspringCount += 1;
 
+  child.compatibility = evaluateEnvironmentalCompatibility(child, state.currentEnvironment);
   const fb = evaluateOrganismFitness(child, state.currentEnvironment, config);
   child.fitnessBreakdown = fb;
   child.fitnessScore = fb.overall;
@@ -1003,6 +1053,10 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       org.reproductionCooldown -= 1;
     }
 
+    // Update temporary plastic acclimation and evaluate trait-based compatibility
+    updatePlasticAcclimation(org, env);
+    org.compatibility = evaluateEnvironmentalCompatibility(org, env);
+
     const perceptionCtx = evaluateEnvironment(
       org,
       orgGrid,
@@ -1048,10 +1102,12 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       (org.speed * 0.052 * org.genome.metabolism * (org.genome.size / 10)) / org.geneticProfile.energyEfficiency;
     const toleranceMitigation = 1.15 - org.geneticProfile.environmentalTolerance * 0.65;
     const instabilityFactor = 1 + (1 - env.environmentalStability) * 0.4;
+    const compatibilityLoad = 1.45 - (org.compatibility.overall / 100) * 0.9;
     const envDrain =
       (tempStress + toxStress + gravStress + waterStress + humidityStress) *
       toleranceMitigation *
       instabilityFactor *
+      compatibilityLoad *
       (org.state === 'RESTING' ? 0.65 : 1.0);
     org.energy = Math.max(0, org.energy - (basalCost + movementCost + envDrain));
 
@@ -1063,8 +1119,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       org.health = Math.max(0, org.health - 0.14 * (1 + env.selectionIntensity * 0.35));
     } else if (env.waterAvailability < 22 && org.geneticProfile.environmentalTolerance < 0.65) {
       org.health = Math.max(0, org.health - (22 - env.waterAvailability) * 0.012);
+    } else if (org.compatibility.overall < 30) {
+      org.health = Math.max(0, org.health - 0.08 * (1 + env.selectionIntensity * 0.3));
     } else if (org.health < 100) {
-      org.health = Math.min(100, org.health + (org.state === 'RESTING' ? 0.35 : 0.18));
+      const compatRecovery = org.compatibility.overall >= 70 ? 0.06 : 0;
+      org.health = Math.min(100, org.health + (org.state === 'RESTING' ? 0.35 : 0.18) + compatRecovery);
     }
 
     org.survivalStatus = computeSurvivalStatus(org);
@@ -1311,6 +1370,9 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
 
   const history = state.stats.history;
   const environmentHistory = state.environmentHistory;
+  const adaptationHistory = state.adaptationHistory;
+  const adaptationMetrics = computePopulationAdaptationMetrics(organisms);
+
   if (newTimeStep % 15 === 0) {
     history.push({
       timeStep: newTimeStep,
@@ -1344,6 +1406,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     if (environmentHistory.length > 80) {
       environmentHistory.shift();
     }
+
+    adaptationHistory.push(createAdaptationHistoryPoint(newTimeStep, organisms));
+    if (adaptationHistory.length > 80) {
+      adaptationHistory.shift();
+    }
   }
 
   state.stats = {
@@ -1376,6 +1443,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       activeEvent: dynEnv.activeEvent ? { ...dynEnv.activeEvent } : null,
     },
     environmentHistory,
+    averageCompatibility: adaptationMetrics.averageCompatibility,
+    averageGeneticAdaptation: adaptationMetrics.averageGeneticAdaptation,
+    averagePlasticAcclimation: adaptationMetrics.averagePlasticAcclimation,
+    compatibilityDistribution: adaptationMetrics.compatibilityDistribution,
+    adaptationHistory,
     speciesBreakdown,
     averageEnergy: avgEnergy,
     averageAge: avgAge,

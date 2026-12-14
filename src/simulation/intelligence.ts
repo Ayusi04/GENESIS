@@ -265,12 +265,12 @@ export function evaluateEnvironment(
     }
   }
 
-  // 3. Environmental stress evaluation (temperature, toxicity, gravity)
+  // 3. Environmental stress evaluation (habitat conditions + organism compatibility)
   const tempDiff = Math.abs(config.temperature - 22);
-  const envStressLevel = Math.min(
-    1,
-    tempDiff / 25 + config.toxicity / 120 + Math.abs(config.gravity - 1.0) / 3
-  );
+  const baseEnvStress =
+    tempDiff / 25 + config.toxicity / 120 + Math.abs(config.gravity - 1.0) / 3;
+  const compatStress = org.compatibility ? (100 - org.compatibility.overall) / 100 : 0;
+  const envStressLevel = Math.min(1, baseEnvStress * 0.65 + compatStress * 0.45);
 
   return {
     sensingRadius,

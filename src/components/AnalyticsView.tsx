@@ -549,6 +549,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <th className="py-2.5 pr-3">Survival Rate</th>
                   <th className="py-2.5 pr-3">Repro Success</th>
                   <th className="py-2.5 pr-3">Avg Fitness</th>
+                  <th className="py-2.5 pr-3">Compat / Gen.Fit</th>
                   <th className="py-2.5 pr-3">Avg Speed</th>
                   <th className="py-2.5 pr-3">Avg Eff.</th>
                   <th className="py-2.5 pr-3">Avg Tol.</th>
@@ -581,6 +582,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     </td>
                     <td className="py-2.5 pr-3 text-cyan-300 font-bold">
                       {g.populationAfterSelection > 0 ? `${g.averageFitness}/100` : '—'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-emerald-300 font-semibold">
+                      {g.populationAfterSelection > 0
+                        ? `${g.averageCompatibility}% / ${g.averageGeneticAdaptation}%`
+                        : '—'}
                     </td>
                     <td className="py-2.5 pr-3 text-slate-300">
                       {g.populationAfterSelection > 0 ? g.averageMovementSpeed.toFixed(2) : '—'}
