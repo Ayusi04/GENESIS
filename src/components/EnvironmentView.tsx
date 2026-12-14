@@ -3,9 +3,11 @@ import {
   AdaptationHistoryPoint,
   EnvironmentalEvent,
   EnvironmentalEventType,
+  EventRecoveryOutcome,
   EnvironmentHistoryPoint,
   SimulationConfig,
   SimulationStats,
+  SpeciesType,
   TrendDirection,
 } from '../types/simulation';
 import {
@@ -21,13 +23,25 @@ import {
   Clock,
   Activity,
   Dna,
+  RefreshCw,
+  Zap,
 } from 'lucide-react';
+import { ALL_EVENT_TYPES } from '../simulation/environment';
 
 interface EnvironmentViewProps {
   stats: SimulationStats;
   environmentalEvents: EnvironmentalEvent[];
   config: SimulationConfig;
+  setConfig?: React.Dispatch<React.SetStateAction<SimulationConfig>>;
+  onTriggerEvent?: (type: EnvironmentalEventType) => void;
 }
+
+const SPECIES_LABELS: { key: SpeciesType; short: string; color: string }[] = [
+  { key: 'Photovore Alpha', short: 'Photovore', color: 'text-emerald-300' },
+  { key: 'Omnivore Beta', short: 'Omnivore', color: 'text-cyan-300' },
+  { key: 'Apex Carnivore', short: 'Apex', color: 'text-red-300' },
+  { key: 'Drifter Stalker', short: 'Drifter', color: 'text-purple-300' },
+];
 
 function getTrendBadge(trend: TrendDirection, delta: number, unit: string) {
   const formattedDelta = `${delta > 0 ? '+' : ''}${delta.toFixed(1)}${unit}`;
@@ -62,21 +76,21 @@ function getEventAccent(type: EnvironmentalEventType): {
   badge: string;
 } {
   switch (type) {
-    case 'Rainfall Surge':
+    case 'Heavy Rainfall':
       return {
         border: 'border-cyan-500/40',
         bg: 'bg-cyan-500/10',
         text: 'text-cyan-300',
         badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
       };
-    case 'Nutrient Bloom':
+    case 'Increased Humidity':
       return {
         border: 'border-emerald-500/40',
         bg: 'bg-emerald-500/10',
         text: 'text-emerald-300',
         badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
       };
-    case 'Cold Snap':
+    case 'Cold Wave':
       return {
         border: 'border-blue-500/40',
         bg: 'bg-blue-500/10',
@@ -91,13 +105,30 @@ function getEventAccent(type: EnvironmentalEventType): {
         text: 'text-amber-300',
         badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
       };
-    case 'Dust Storm':
+    case 'Resource Scarcity':
       return {
         border: 'border-purple-500/40',
         bg: 'bg-purple-500/10',
         text: 'text-purple-300',
         badge: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
       };
+  }
+}
+
+function getRecoveryBadgeStyle(outcome: EventRecoveryOutcome): string {
+  switch (outcome) {
+    case 'Recovered':
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+    case 'Partial Recovery':
+    case 'Recovering':
+      return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35';
+    case 'Monitoring':
+    case 'Ongoing':
+      return 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+    case 'Depleted':
+      return 'bg-orange-500/15 text-orange-300 border-orange-500/35';
+    case 'Collapsed':
+      return 'bg-red-500/15 text-red-300 border-red-500/35';
   }
 }
 
@@ -145,10 +176,13 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
   stats,
   environmentalEvents,
   config,
+  setConfig,
+  onTriggerEvent,
 }) => {
   const env = stats.environment;
   const history = stats.environmentHistory;
   const activeEvent = env.activeEvent;
+  const activeRecoveryEvent = env.activeRecoveryEvent;
 
   const tempPercent = Math.max(0, Math.min(100, ((env.temperature + 5) / 60) * 100));
   const foodBarPercent = Math.max(0, Math.min(100, (env.foodAvailability / 200) * 100));
@@ -226,10 +260,11 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
         </div>
       </div>
 
-      {/* Active Environmental Event Banner */}
+      {/* Active Environmental Event / Post-Event Recovery Banner */}
       {activeEvent ? (
         (() => {
           const accent = getEventAccent(activeEvent.type);
+          const popDelta = stats.totalPopulation - activeEvent.populationAtStart;
           return (
             <div className={`rounded-2xl border p-5 ${accent.border} ${accent.bg} space-y-3`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -243,7 +278,10 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
                         ACTIVE EVENT: {activeEvent.type}
                       </span>
                       <span className={`px-2 py-0.5 rounded text-[10px] font-mono border uppercase ${accent.badge}`}>
-                        {activeEvent.severity}
+                        {activeEvent.severity} ({activeEvent.intensity.toFixed(2)}x)
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono border bg-[#090d16]/70 border-slate-700 text-slate-200 uppercase">
+                        Phase: {activeEvent.phase}
                       </span>
                       <span className="text-[11px] font-mono text-slate-400">
                         Started Tick #{activeEvent.startTick}
@@ -253,7 +291,13 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 font-mono text-xs shrink-0">
+                <div className="flex items-center gap-4 font-mono text-xs shrink-0">
+                  <div className="text-right">
+                    <div className="text-slate-400 text-[10px] uppercase">Pop Impact</div>
+                    <div className={`font-bold ${popDelta >= 0 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {activeEvent.populationAtStart} → {stats.totalPopulation} ({popDelta >= 0 ? '+' : ''}{popDelta})
+                    </div>
+                  </div>
                   <div className="text-right">
                     <div className="text-slate-400 text-[10px] uppercase">Remaining</div>
                     <div className="text-white font-bold">
@@ -310,6 +354,58 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
             </div>
           );
         })()
+      ) : activeRecoveryEvent ? (
+        <div className="bg-[#0e1526] border border-cyan-500/35 rounded-2xl p-5 space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+                <RefreshCw className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-bold text-cyan-300">
+                    POST-EVENT RECOVERY: {activeRecoveryEvent.type}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border uppercase ${getRecoveryBadgeStyle(
+                      activeRecoveryEvent.recoveryOutcome
+                    )}`}
+                  >
+                    {activeRecoveryEvent.recoveryOutcome}
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    Window {activeRecoveryEvent.recoveryTicksElapsed} / {activeRecoveryEvent.recoveryWindowTicks} ticks
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  Environmental parameters are gradually relaxing toward equilibrium while population recovery is monitored.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 font-mono text-xs shrink-0">
+              <div className="text-right">
+                <div className="text-slate-400 text-[10px] uppercase">Env Restored</div>
+                <div className="text-cyan-300 font-bold">
+                  {activeRecoveryEvent.recoveryEnvironmentProgress}%
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-slate-400 text-[10px] uppercase">Pop Trajectory</div>
+                <div className="text-white font-bold">
+                  {activeRecoveryEvent.populationAtStart} → {activeRecoveryEvent.populationAtEnd ?? stats.totalPopulation} → {stats.totalPopulation}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="w-full bg-[#090d16] rounded-full h-1.5 overflow-hidden border border-[#1e293b]">
+            <div
+              className="h-full bg-cyan-400 transition-all duration-300"
+              style={{ width: `${activeRecoveryEvent.recoveryEnvironmentProgress}%` }}
+            />
+          </div>
+        </div>
       ) : (
         <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -321,13 +417,109 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
                 Atmospheric Equilibrium — Gradual Harmonic Drift Active
               </div>
               <div className="text-xs text-slate-400">
-                No extreme climate event currently active. Conditions oscillate smoothly around configured baselines ({config.temperature}°C, {config.baseWaterAvailability}% water, {config.baseHumidity}% humidity).
+                No extreme disturbance currently active. Conditions oscillate smoothly around configured baselines ({config.temperature}°C, {config.baseWaterAvailability}% water, {config.baseHumidity}% humidity).
               </div>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-[#090d16] border border-[#1e293b] text-[11px] font-mono text-slate-300 shrink-0">
             Events Logged: {environmentalEvents.length}
           </span>
+        </div>
+      )}
+
+      {/* Disturbance Simulation Controls */}
+      {(onTriggerEvent || setConfig) && (
+        <div className="bg-[#0e1526] border border-[#1e293b] rounded-2xl p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <h2 className="text-sm font-semibold text-white">Disturbance Configuration & Trigger Lab</h2>
+              <span className="text-[11px] font-mono text-slate-400">
+                • Gradual onset, peak, and post-event recovery
+              </span>
+            </div>
+
+            {setConfig && (
+              <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
+                <label className="flex items-center gap-2 text-slate-300">
+                  <span>Intensity:</span>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="2.0"
+                    step="0.1"
+                    value={config.eventIntensity}
+                    onChange={(e) =>
+                      setConfig(c => ({ ...c, eventIntensity: Number(e.target.value) }))
+                    }
+                    className="w-24 accent-amber-400 bg-slate-800 rounded h-1.5"
+                  />
+                  <span className="text-amber-300 font-bold w-10">
+                    {config.eventIntensity.toFixed(1)}x
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 text-slate-300">
+                  <span>Duration:</span>
+                  <input
+                    type="range"
+                    min="60"
+                    max="240"
+                    step="15"
+                    value={config.eventDuration}
+                    onChange={(e) =>
+                      setConfig(c => ({ ...c, eventDuration: Number(e.target.value) }))
+                    }
+                    className="w-24 accent-cyan-400 bg-slate-800 rounded h-1.5"
+                  />
+                  <span className="text-cyan-300 font-bold w-10">{config.eventDuration}t</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-slate-300">
+                  <span>Freq:</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="2.0"
+                    step="0.2"
+                    value={config.eventFrequency}
+                    onChange={(e) =>
+                      setConfig(c => ({ ...c, eventFrequency: Number(e.target.value) }))
+                    }
+                    className="w-20 accent-emerald-400 bg-slate-800 rounded h-1.5"
+                  />
+                  <span className="text-emerald-300 font-bold w-10">
+                    {config.eventFrequency.toFixed(1)}x
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+
+          {onTriggerEvent && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono text-xs">
+              {ALL_EVENT_TYPES.map((type) => {
+                const accent = getEventAccent(type);
+                const isRunningThis = activeEvent?.type === type;
+                return (
+                  <button
+                    key={type}
+                    onClick={() => onTriggerEvent(type)}
+                    className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      isRunningThis
+                        ? `${accent.bg} ${accent.border} ${accent.text} font-bold`
+                        : 'bg-[#090d16] border-[#1e293b] text-slate-300 hover:border-slate-600 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold truncate">{type}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {isRunningThis ? 'Active now' : 'Initiate smoothly'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -847,43 +1039,114 @@ export const EnvironmentView: React.FC<EnvironmentViewProps> = ({
 
         {environmentalEvents.length === 0 ? (
           <div className="bg-[#090d16] border border-[#1e293b] rounded-xl p-6 text-center text-xs font-mono text-slate-400">
-            No discrete environmental events have occurred yet. Gradual fluctuations are underway; occasional events (Droughts, Rainfall Surges, Heatwaves, Cold Snaps, Nutrient Blooms, Dust Storms) emerge naturally over simulation time.
+            No discrete environmental events have occurred yet. Gradual fluctuations are underway; occasional disturbances (Drought, Heatwave, Cold Wave, Resource Scarcity, Increased Humidity, Heavy Rainfall) emerge over time or can be initiated from the Disturbance Lab above.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[440px] overflow-y-auto pr-1">
             {environmentalEvents.map(ev => {
               const accent = getEventAccent(ev.type);
               const isCurrent = activeEvent?.id === ev.id;
+              const isRecovering = activeRecoveryEvent?.id === ev.id;
+              const endOrCurrentPop = ev.populationAtEnd ?? stats.totalPopulation;
+              const postOrCurrentPop = ev.populationAfterRecovery ?? endOrCurrentPop;
+              const netPopDelta = postOrCurrentPop - ev.populationAtStart;
+
               return (
                 <div
                   key={ev.id}
-                  className={`bg-[#090d16] border rounded-xl p-4 space-y-2 ${
-                    isCurrent ? accent.border : 'border-[#1e293b]'
+                  className={`bg-[#090d16] border rounded-xl p-4 space-y-3 ${
+                    isCurrent
+                      ? accent.border
+                      : isRecovering
+                      ? 'border-cyan-500/40'
+                      : 'border-[#1e293b]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className={`text-xs font-bold ${accent.text}`}>{ev.type}</span>
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${accent.badge}`}>
-                        {ev.severity}
+                        {ev.severity} • {ev.intensity.toFixed(2)}x
                       </span>
-                      {isCurrent && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                          ACTIVE
-                        </span>
-                      )}
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${getRecoveryBadgeStyle(
+                          ev.recoveryOutcome
+                        )}`}
+                      >
+                        {isCurrent ? `ACTIVE (${ev.phase})` : ev.recoveryOutcome}
+                      </span>
                     </div>
                     <span className="text-[11px] font-mono text-slate-500">
-                      Tick #{ev.startTick} • {ev.durationTicks}t
+                      Tick #{ev.startTick}
+                      {ev.endTick !== null ? `–#${ev.endTick}` : ''} ({ev.durationTicks}t)
                     </span>
                   </div>
+
                   <p className="text-xs text-slate-300 leading-relaxed">{ev.description}</p>
-                  <div className="flex flex-wrap gap-2 text-[10px] font-mono text-slate-400 pt-1">
+
+                  <div className="flex flex-wrap gap-2 text-[10px] font-mono text-slate-400">
                     <span>Temp {ev.tempOffset >= 0 ? '+' : ''}{ev.tempOffset}°C</span>
                     <span>• Water {ev.waterOffset >= 0 ? '+' : ''}{ev.waterOffset}%</span>
                     <span>• Humidity {ev.humidityOffset >= 0 ? '+' : ''}{ev.humidityOffset}%</span>
                     <span>• Food {ev.foodMultiplierOffset >= 0 ? '+' : ''}{Math.round(ev.foodMultiplierOffset * 100)}%</span>
                     <span>• Stability {ev.stabilityOffset >= 0 ? '+' : ''}{ev.stabilityOffset}%</span>
+                  </div>
+
+                  {/* Population Trajectory During & After Event */}
+                  <div className="bg-[#0e1526] border border-[#1e293b] rounded-lg px-3 py-2 font-mono text-[11px] flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-slate-300">
+                      <span className="text-slate-500">Pop:</span>
+                      <span>Start {ev.populationAtStart}</span>
+                      <span className="text-slate-600">→</span>
+                      <span className="text-amber-300">Min {ev.populationMinDuring}</span>
+                      <span className="text-slate-600">→</span>
+                      <span>End {ev.populationAtEnd ?? '—'}</span>
+                      <span className="text-slate-600">→</span>
+                      <span className="text-cyan-300">
+                        Post {ev.populationAfterRecovery ?? '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`font-bold ${
+                          netPopDelta >= 0 ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        Net {netPopDelta >= 0 ? '+' : ''}{netPopDelta}
+                      </span>
+                      {ev.endTick !== null && (
+                        <span className="text-[10px] text-slate-500">
+                          • Env {ev.recoveryEnvironmentProgress}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Per-Species Response Matrix */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[10px]">
+                    {SPECIES_LABELS.map(sp => {
+                      const imp = ev.speciesImpact?.[sp.key];
+                      if (!imp) return null;
+                      const finalCount = imp.postRecovery ?? imp.end ?? imp.minDuring;
+                      const delta = finalCount - imp.start;
+                      return (
+                        <div
+                          key={sp.key}
+                          className="bg-[#0e1526]/80 border border-[#1e293b] rounded px-2 py-1"
+                        >
+                          <div className={`${sp.color} font-semibold truncate`}>{sp.short}</div>
+                          <div className="text-slate-300">
+                            {imp.start} → {finalCount}{' '}
+                            <span className={delta >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                              ({delta >= 0 ? '+' : ''}{delta})
+                            </span>
+                          </div>
+                          <div className="text-[9px] text-slate-500">
+                            Fit {imp.avgCompatibilityDuring || '—'}%
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );

@@ -127,6 +127,8 @@ export default function App() {
             stats={snapshot.stats}
             environmentalEvents={snapshot.environmentalEvents}
             config={config}
+            setConfig={setConfig}
+            onTriggerEvent={(type) => controller.triggerEnvironmentalEvent(type)}
           />
         )}
 

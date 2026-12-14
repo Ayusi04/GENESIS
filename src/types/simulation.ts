@@ -112,25 +112,60 @@ export type TrendDirection = 'rising' | 'falling' | 'stable';
 
 export type EnvironmentalEventType =
   | 'Drought'
-  | 'Rainfall Surge'
   | 'Heatwave'
-  | 'Cold Snap'
-  | 'Nutrient Bloom'
-  | 'Dust Storm';
+  | 'Cold Wave'
+  | 'Resource Scarcity'
+  | 'Increased Humidity'
+  | 'Heavy Rainfall';
+
+export type EventLifecyclePhase = 'Onset' | 'Peak' | 'Easing' | 'Recovering' | 'Completed';
+
+export type EventRecoveryOutcome =
+  | 'Ongoing'
+  | 'Monitoring'
+  | 'Recovering'
+  | 'Recovered'
+  | 'Partial Recovery'
+  | 'Depleted'
+  | 'Collapsed';
+
+export interface SpeciesEventImpact {
+  start: number;
+  minDuring: number;
+  end: number | null;
+  postRecovery: number | null;
+  compatSumDuring: number;
+  compatSamples: number;
+  avgCompatibilityDuring: number;
+}
 
 export interface EnvironmentalEvent {
   id: string;
   type: EnvironmentalEventType;
   severity: 'Mild' | 'Moderate' | 'Severe';
+  intensity: number; // effective intensity multiplier (e.g. 0.4 - 2.2)
   description: string;
   startTick: number;
+  endTick: number | null;
   durationTicks: number;
   remainingTicks: number;
+  phase: EventLifecyclePhase;
   tempOffset: number;
   waterOffset: number;
   humidityOffset: number;
   foodMultiplierOffset: number;
   stabilityOffset: number;
+  // Ecosystem impact & recovery tracking
+  populationAtStart: number;
+  populationMinDuring: number;
+  populationMaxDuring: number;
+  populationAtEnd: number | null;
+  populationAfterRecovery: number | null;
+  recoveryWindowTicks: number;
+  recoveryTicksElapsed: number;
+  recoveryEnvironmentProgress: number; // 0 to 100% environmental return toward baseline
+  recoveryOutcome: EventRecoveryOutcome;
+  speciesImpact: Record<SpeciesType, SpeciesEventImpact>;
   timestamp: string;
 }
 
@@ -151,6 +186,7 @@ export interface DynamicEnvironmentState {
   humidityTrend: TrendDirection;
   stabilityTrend: TrendDirection;
   activeEvent: EnvironmentalEvent | null;
+  activeRecoveryEvent: EnvironmentalEvent | null;
 }
 
 export interface EnvironmentHistoryPoint {
@@ -352,6 +388,9 @@ export interface SimulationConfig {
   baseWaterAvailability: number;   // 10 to 100 %
   baseHumidity: number;            // 10 to 95 %
   environmentalStability: number;  // 0.1 to 1.0 (1.0 = highly stable)
+  eventIntensity: number;          // 0.4 to 2.0 disturbance intensity multiplier
+  eventDuration: number;           // 60 to 240 ticks baseline disturbance duration
+  eventFrequency: number;          // 0.0 to 2.0 event occurrence frequency multiplier
   populationDensityLimit: number;  // 0.3 to 2.0 crowding sensitivity multiplier
   selectionIntensity: number;      // 0.0 to 2.0 natural selection pressure intensity
   toxicity: number;                // 0 to 100 %

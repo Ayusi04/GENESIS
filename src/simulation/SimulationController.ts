@@ -1,6 +1,7 @@
 import {
   BirthRecord,
   EnvironmentalEvent,
+  EnvironmentalEventType,
   LineageNode,
   MutationEvent,
   Organism,
@@ -23,6 +24,10 @@ import {
   computePopulationAdaptationMetrics,
   evaluateEnvironmentalCompatibility,
 } from './adaptation';
+import {
+  cloneEnvironmentalEvent,
+  queueManualEnvironmentalEvent,
+} from './environment';
 
 export interface SimulationUISnapshot {
   stats: SimulationStats;
@@ -96,6 +101,18 @@ export function loadSavedConfig(): SimulationConfig {
           typeof parsed.baseHumidity === 'number'
             ? parsed.baseHumidity
             : defaults.baseHumidity,
+        eventIntensity:
+          typeof parsed.eventIntensity === 'number'
+            ? parsed.eventIntensity
+            : defaults.eventIntensity,
+        eventDuration:
+          typeof parsed.eventDuration === 'number'
+            ? parsed.eventDuration
+            : defaults.eventDuration,
+        eventFrequency:
+          typeof parsed.eventFrequency === 'number'
+            ? parsed.eventFrequency
+            : defaults.eventFrequency,
       };
     }
   } catch {
@@ -369,6 +386,24 @@ export class SimulationController {
     return true;
   }
 
+  public triggerEnvironmentalEvent(
+    type: EnvironmentalEventType,
+    intensityOverride?: number,
+    durationOverride?: number
+  ): void {
+    queueManualEnvironmentalEvent(
+      this.runtime.environmentDriver,
+      type,
+      intensityOverride,
+      durationOverride
+    );
+    if (!this.config.isRunning) {
+      stepSimulation(this.runtime, this.config);
+    }
+    this.frameListeners.forEach(listener => listener(this.runtime, this.currentFps));
+    this.emitUISnapshot();
+  }
+
   public selectOrganism(id: string | null): void {
     this.selectedOrganismId = id;
     this.frameListeners.forEach(listener => listener(this.runtime, this.currentFps));
@@ -405,9 +440,10 @@ export class SimulationController {
         baselineGeneticTraits: { ...this.runtime.stats.baselineGeneticTraits },
         environment: {
           ...this.runtime.stats.environment,
-          activeEvent: this.runtime.stats.environment.activeEvent
-            ? { ...this.runtime.stats.environment.activeEvent }
-            : null,
+          activeEvent: cloneEnvironmentalEvent(this.runtime.stats.environment.activeEvent),
+          activeRecoveryEvent: cloneEnvironmentalEvent(
+            this.runtime.stats.environment.activeRecoveryEvent
+          ),
         },
         environmentHistory: this.runtime.stats.environmentHistory.map(p => ({ ...p })),
         compatibilityDistribution: { ...this.runtime.stats.compatibilityDistribution },
@@ -418,7 +454,9 @@ export class SimulationController {
       birthHistory: [...this.runtime.birthHistory],
       mutationHistory: [...this.runtime.mutationHistory],
       selectionHistory: [...this.runtime.selectionHistory],
-      environmentalEvents: this.runtime.environmentalEvents.map(e => ({ ...e })),
+      environmentalEvents: this.runtime.environmentalEvents
+        .map(e => cloneEnvironmentalEvent(e)!)
+        .filter(Boolean),
       lineageMap: lineageObj,
       organisms: this.runtime.organisms.map(o => ({
         ...o,

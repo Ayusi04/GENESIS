@@ -181,6 +181,56 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
               </div>
             </div>
 
+            <div className="grid grid-cols-3 gap-3 pt-1">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-300 text-[11px]">
+                  <span>Event Intensity</span>
+                  <span className="text-amber-400 font-bold">{config.eventIntensity.toFixed(1)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2.0"
+                  step="0.1"
+                  value={config.eventIntensity}
+                  onChange={(e) => setConfig(c => ({ ...c, eventIntensity: Number(e.target.value) }))}
+                  className="w-full accent-amber-500 bg-slate-800 rounded-lg h-2"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-300 text-[11px]">
+                  <span>Event Duration</span>
+                  <span className="text-cyan-400 font-bold">{config.eventDuration}t</span>
+                </div>
+                <input
+                  type="range"
+                  min="60"
+                  max="240"
+                  step="15"
+                  value={config.eventDuration}
+                  onChange={(e) => setConfig(c => ({ ...c, eventDuration: Number(e.target.value) }))}
+                  className="w-full accent-cyan-500 bg-slate-800 rounded-lg h-2"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-slate-300 text-[11px]">
+                  <span>Event Freq</span>
+                  <span className="text-emerald-400 font-bold">{config.eventFrequency.toFixed(1)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="2.0"
+                  step="0.2"
+                  value={config.eventFrequency}
+                  onChange={(e) => setConfig(c => ({ ...c, eventFrequency: Number(e.target.value) }))}
+                  className="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2"
+                />
+              </div>
+            </div>
+
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
                 <span>Environmental Toxicity:</span>

@@ -47,6 +47,7 @@ import {
   resetSelectionCounter,
 } from './selection';
 import {
+  cloneEnvironmentalEvent,
   createInitialDynamicEnvironment,
   EnvironmentDriverState,
   resetEnvironmentCounter,
@@ -110,6 +111,9 @@ export function createDefaultConfig(): SimulationConfig {
     baseWaterAvailability: 75,
     baseHumidity: 58,
     environmentalStability: 0.85,
+    eventIntensity: 1.0,
+    eventDuration: 120,
+    eventFrequency: 1.0,
     populationDensityLimit: 1.0,
     selectionIntensity: 1.0,
     toxicity: 0,
@@ -655,7 +659,11 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     overallSurvivalRate: 100,
     reproductiveSuccessRate: 0,
     generationSelection,
-    environment: { ...environmentDriver.current, activeEvent: null },
+    environment: {
+      ...environmentDriver.current,
+      activeEvent: null,
+      activeRecoveryEvent: null,
+    },
     environmentHistory,
     averageCompatibility: adaptationMetrics.averageCompatibility,
     averageGeneticAdaptation: adaptationMetrics.averageGeneticAdaptation,
@@ -936,16 +944,17 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(newTimeStep * 0.015))
     : 1.0;
 
-  // 0. Step independent Dynamic Environment system (gradual cycles, drift, occasional events)
+  // 0. Step independent Dynamic Environment system (gradual cycles, drift, occasional disturbances & recovery)
   const envStep = stepDynamicEnvironment(
     state.environmentDriver,
     config,
     newTimeStep,
-    organisms.length,
+    organisms,
     rng
   );
   if (envStep.startedEvent) {
-    state.environmentalEvents.unshift({ ...envStep.startedEvent });
+    const startedCopy = cloneEnvironmentalEvent(envStep.startedEvent)!;
+    state.environmentalEvents.unshift(startedCopy);
     if (state.environmentalEvents.length > 60) {
       state.environmentalEvents.length = 60;
     }
@@ -953,16 +962,39 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       logs,
       newTimeStep,
       'environment',
-      `Environmental event: ${envStep.startedEvent.severity} ${envStep.startedEvent.type} — ${envStep.startedEvent.description}`,
+      `Environmental event: ${startedCopy.severity} ${startedCopy.type} (${startedCopy.intensity.toFixed(2)}x, ${startedCopy.durationTicks}t) — ${startedCopy.description}`,
       rng
     );
   }
-  if (envStep.endedEventType) {
+  if (envStep.endedEvent) {
+    const ended = envStep.endedEvent;
+    const histIdx = state.environmentalEvents.findIndex(e => e.id === ended.id);
+    if (histIdx !== -1) {
+      const target = state.environmentalEvents[histIdx];
+      target.endTick = ended.endTick;
+      target.remainingTicks = 0;
+      target.phase = 'Recovering';
+      target.populationAtEnd = ended.populationAtEnd;
+      target.recoveryOutcome = 'Monitoring';
+      const speciesKeys: SpeciesType[] = [
+        'Photovore Alpha',
+        'Omnivore Beta',
+        'Apex Carnivore',
+        'Drifter Stalker',
+      ];
+      for (let s = 0; s < speciesKeys.length; s++) {
+        const sp = speciesKeys[s];
+        target.speciesImpact[sp].end = organisms.filter(o => o.species === sp).length;
+      }
+      if (state.environmentDriver.current.activeRecoveryEvent?.id === ended.id) {
+        state.environmentDriver.current.activeRecoveryEvent.speciesImpact = cloneEnvironmentalEvent(target)!.speciesImpact;
+      }
+    }
     addLog(
       logs,
       newTimeStep,
       'environment',
-      `${envStep.endedEventType} conditions have subsided toward baseline equilibrium.`,
+      `${ended.type} has ended (Pop ${ended.populationAtStart} → ${ended.populationAtEnd ?? organisms.length}); post-event recovery monitoring underway.`,
       rng
     );
   }
@@ -1028,7 +1060,12 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   const waterStress = env.waterAvailability < 45 ? (45 - env.waterAvailability) * 0.0014 : 0;
   const humidityStress = env.humidity < 28 ? (28 - env.humidity) * 0.001 : 0;
   const densityCostFactor = 1 + Math.max(0, env.populationDensity - 0.65) * 0.35;
-  const stormVisibilityFactor = dynEnv.activeEvent?.type === 'Dust Storm' ? 0.86 : 1.0;
+  const stormVisibilityFactor =
+    dynEnv.activeEvent?.type === 'Heavy Rainfall'
+      ? 0.88
+      : dynEnv.activeEvent?.type === 'Increased Humidity'
+      ? 0.94
+      : 1.0;
 
   const deadReasons = new Map<number, string>();
 
@@ -1413,6 +1450,104 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     }
   }
 
+  // 8. Update active disturbance & post-event recovery population metrics
+  const speciesKeys: SpeciesType[] = [
+    'Photovore Alpha',
+    'Omnivore Beta',
+    'Apex Carnivore',
+    'Drifter Stalker',
+  ];
+
+  const classifyRecovery = (
+    ev: EnvironmentalEvent,
+    currentPop: number,
+    finalized: boolean
+  ): EnvironmentalEvent['recoveryOutcome'] => {
+    if (currentPop === 0) return 'Collapsed';
+    if (!finalized) {
+      if (ev.populationAtEnd !== null && currentPop > ev.populationAtEnd) {
+        return 'Recovering';
+      }
+      return 'Monitoring';
+    }
+    const recoveryTarget = Math.max(ev.populationAtStart - 1, Math.round(ev.populationAtStart * 0.95));
+    if (currentPop >= recoveryTarget) return 'Recovered';
+    if (ev.populationAtEnd !== null && currentPop > ev.populationAtEnd) return 'Partial Recovery';
+    return 'Depleted';
+  };
+
+  if (dynEnv.activeEvent) {
+    const active = dynEnv.activeEvent;
+    active.populationMinDuring = Math.min(active.populationMinDuring, totalPopulation);
+    active.populationMaxDuring = Math.max(active.populationMaxDuring, totalPopulation);
+
+    const compatSums: Record<SpeciesType, { sum: number; count: number }> = {
+      'Photovore Alpha': { sum: 0, count: 0 },
+      'Omnivore Beta': { sum: 0, count: 0 },
+      'Apex Carnivore': { sum: 0, count: 0 },
+      'Drifter Stalker': { sum: 0, count: 0 },
+    };
+    for (let i = 0; i < organisms.length; i++) {
+      const o = organisms[i];
+      compatSums[o.species].sum += o.compatibility?.overall ?? 50;
+      compatSums[o.species].count += 1;
+    }
+
+    for (let s = 0; s < speciesKeys.length; s++) {
+      const sp = speciesKeys[s];
+      const spImpact = active.speciesImpact[sp];
+      spImpact.minDuring = Math.min(spImpact.minDuring, speciesBreakdown[sp]);
+      if (compatSums[sp].count > 0) {
+        spImpact.compatSumDuring += compatSums[sp].sum;
+        spImpact.compatSamples += compatSums[sp].count;
+        spImpact.avgCompatibilityDuring = Math.round(
+          spImpact.compatSumDuring / spImpact.compatSamples
+        );
+      }
+    }
+
+    const histIdx = state.environmentalEvents.findIndex(e => e.id === active.id);
+    if (histIdx !== -1) {
+      state.environmentalEvents[histIdx] = cloneEnvironmentalEvent(active)!;
+    }
+  }
+
+  if (dynEnv.activeRecoveryEvent) {
+    const rec = dynEnv.activeRecoveryEvent;
+    rec.populationAfterRecovery = totalPopulation;
+    rec.recoveryOutcome = classifyRecovery(rec, totalPopulation, false);
+    for (let s = 0; s < speciesKeys.length; s++) {
+      const sp = speciesKeys[s];
+      rec.speciesImpact[sp].postRecovery = speciesBreakdown[sp];
+    }
+    const histIdx = state.environmentalEvents.findIndex(e => e.id === rec.id);
+    if (histIdx !== -1) {
+      state.environmentalEvents[histIdx] = cloneEnvironmentalEvent(rec)!;
+    }
+  }
+
+  if (envStep.completedRecoveryEvent) {
+    const done = envStep.completedRecoveryEvent;
+    const histIdx = state.environmentalEvents.findIndex(e => e.id === done.id);
+    const target = histIdx !== -1 ? state.environmentalEvents[histIdx] : done;
+    target.phase = 'Completed';
+    target.recoveryTicksElapsed = done.recoveryTicksElapsed;
+    target.recoveryEnvironmentProgress = done.recoveryEnvironmentProgress;
+    target.populationAfterRecovery = totalPopulation;
+    target.recoveryOutcome = classifyRecovery(target, totalPopulation, true);
+    for (let s = 0; s < speciesKeys.length; s++) {
+      const sp = speciesKeys[s];
+      target.speciesImpact[sp].postRecovery = speciesBreakdown[sp];
+    }
+    addLog(
+      logs,
+      newTimeStep,
+      'environment',
+      `Post-${target.type} recovery window complete: ${target.recoveryOutcome} (Pop ${target.populationAtStart} → Min ${target.populationMinDuring} → End ${target.populationAtEnd ?? totalPopulation} → Post ${totalPopulation}).`,
+      rng
+    );
+  }
+
   state.stats = {
     timeStep: newTimeStep,
     totalPopulation,
@@ -1440,7 +1575,8 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     generationSelection,
     environment: {
       ...dynEnv,
-      activeEvent: dynEnv.activeEvent ? { ...dynEnv.activeEvent } : null,
+      activeEvent: cloneEnvironmentalEvent(dynEnv.activeEvent),
+      activeRecoveryEvent: cloneEnvironmentalEvent(dynEnv.activeRecoveryEvent),
     },
     environmentHistory,
     averageCompatibility: adaptationMetrics.averageCompatibility,
