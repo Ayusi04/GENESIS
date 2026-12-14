@@ -1,5 +1,6 @@
 import {
   BirthRecord,
+  EnvironmentalEvent,
   LineageNode,
   MutationEvent,
   Organism,
@@ -25,6 +26,7 @@ export interface SimulationUISnapshot {
   birthHistory: BirthRecord[];
   mutationHistory: MutationEvent[];
   selectionHistory: SelectionEvent[];
+  environmentalEvents: EnvironmentalEvent[];
   lineageMap: Record<string, LineageNode>;
   organisms: Organism[];
   selectedOrganism: Organism | null;
@@ -82,6 +84,14 @@ export function loadSavedConfig(): SimulationConfig {
           typeof parsed.selectionIntensity === 'number'
             ? parsed.selectionIntensity
             : defaults.selectionIntensity,
+        baseWaterAvailability:
+          typeof parsed.baseWaterAvailability === 'number'
+            ? parsed.baseWaterAvailability
+            : defaults.baseWaterAvailability,
+        baseHumidity:
+          typeof parsed.baseHumidity === 'number'
+            ? parsed.baseHumidity
+            : defaults.baseHumidity,
       };
     }
   } catch {
@@ -216,6 +226,8 @@ export class SimulationController {
         ...nextConfig,
         temperature: 22,
         temperatureVariation: 1,
+        baseWaterAvailability: 90,
+        baseHumidity: 72,
         environmentalStability: 0.95,
         toxicity: 0,
         gravity: 1.0,
@@ -234,6 +246,8 @@ export class SimulationController {
         ...nextConfig,
         temperature: 24,
         temperatureVariation: 3,
+        baseWaterAvailability: 75,
+        baseHumidity: 58,
         environmentalStability: 0.8,
         toxicity: 5,
         gravity: 1.0,
@@ -252,6 +266,8 @@ export class SimulationController {
         ...nextConfig,
         temperature: 38,
         temperatureVariation: 8,
+        baseWaterAvailability: 28,
+        baseHumidity: 22,
         environmentalStability: 0.45,
         toxicity: 65,
         gravity: 1.3,
@@ -379,12 +395,20 @@ export class SimulationController {
         generationSelection: this.runtime.stats.generationSelection.map(g => ({ ...g })),
         averageGeneticTraits: { ...this.runtime.stats.averageGeneticTraits },
         baselineGeneticTraits: { ...this.runtime.stats.baselineGeneticTraits },
+        environment: {
+          ...this.runtime.stats.environment,
+          activeEvent: this.runtime.stats.environment.activeEvent
+            ? { ...this.runtime.stats.environment.activeEvent }
+            : null,
+        },
+        environmentHistory: this.runtime.stats.environmentHistory.map(p => ({ ...p })),
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],
       birthHistory: [...this.runtime.birthHistory],
       mutationHistory: [...this.runtime.mutationHistory],
       selectionHistory: [...this.runtime.selectionHistory],
+      environmentalEvents: this.runtime.environmentalEvents.map(e => ({ ...e })),
       lineageMap: lineageObj,
       organisms: this.runtime.organisms.map(o => ({
         ...o,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActiveTab, SimulationConfig } from '../types/simulation';
-import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, FastForward, Globe, Shield } from 'lucide-react';
+import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, Globe, CloudRain } from 'lucide-react';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -67,6 +67,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Layers className="w-3.5 h-3.5" />
             Ecosystem
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+          </button>
+
+          <button
+            onClick={() => setActiveTab('environment')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              activeTab === 'environment'
+                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <CloudRain className="w-3.5 h-3.5" />
+            Environment
           </button>
 
           <button

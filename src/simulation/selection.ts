@@ -1,4 +1,5 @@
 import {
+  DynamicEnvironmentState,
   EnvironmentContextSnapshot,
   FitnessBreakdown,
   Organism,
@@ -26,19 +27,36 @@ export function computeEnvironmentContext(
   populationCount: number,
   resourceCount: number,
   tick: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  dynamicEnv?: DynamicEnvironmentState
 ): EnvironmentContextSnapshot {
-  // Temperature variation: smooth seasonal wave + instability perturbation
-  const stability = clamp(config.environmentalStability, 0.1, 1.0);
-  const instability = 1 - stability;
-  const seasonalWave = Math.sin(tick * 0.025) * config.temperatureVariation;
-  const instabilityJitter =
-    instability > 0.05 ? (rng() - 0.5) * config.temperatureVariation * instability * 1.15 : 0;
-  const effectiveTemperature = Number(
-    clamp(config.temperature + seasonalWave + instabilityJitter, -5, 60).toFixed(1)
-  );
+  let effectiveTemperature: number;
+  let stability: number;
+  let waterAvailability: number;
+  let humidity: number;
+  let effectiveFoodMultiplier: number;
 
-  // Food scarcity: depends on resources per organism, foodAvailability multiplier, and distribution
+  if (dynamicEnv) {
+    effectiveTemperature = dynamicEnv.temperature;
+    stability = clamp(dynamicEnv.environmentalStability / 100, 0.1, 1.0);
+    waterAvailability = clamp(dynamicEnv.waterAvailability, 0, 100);
+    humidity = clamp(dynamicEnv.humidity, 0, 100);
+    effectiveFoodMultiplier = clamp(dynamicEnv.foodAvailability / 100, 0.2, 2.0);
+  } else {
+    stability = clamp(config.environmentalStability, 0.1, 1.0);
+    const instability = 1 - stability;
+    const seasonalWave = Math.sin(tick * 0.025) * config.temperatureVariation;
+    const instabilityJitter =
+      instability > 0.05 ? (rng() - 0.5) * config.temperatureVariation * instability * 1.15 : 0;
+    effectiveTemperature = Number(
+      clamp(config.temperature + seasonalWave + instabilityJitter, -5, 60).toFixed(1)
+    );
+    waterAvailability = clamp(config.baseWaterAvailability ?? 75, 10, 100);
+    humidity = clamp(config.baseHumidity ?? 58, 10, 95);
+    effectiveFoodMultiplier = config.foodAvailability;
+  }
+
+  // Food scarcity: depends on resources per organism, dynamic food multiplier, and distribution
   const distFactor =
     config.resourceDistribution === 'sparse'
       ? 0.82
@@ -46,7 +64,7 @@ export function computeEnvironmentContext(
       ? 0.94
       : 1.05;
   const idealResources = Math.max(12, populationCount * 2.1);
-  const supplyRatio = (resourceCount / idealResources) * config.foodAvailability * distFactor;
+  const supplyRatio = (resourceCount / idealResources) * effectiveFoodMultiplier * distFactor;
   const foodScarcity = Number(clamp01(1 - supplyRatio * 0.72).toFixed(3));
 
   // Population density ratio adjusted by crowding sensitivity
@@ -56,6 +74,8 @@ export function computeEnvironmentContext(
   return {
     effectiveTemperature,
     toxicity: config.toxicity,
+    waterAvailability,
+    humidity,
     foodScarcity,
     environmentalStability: stability,
     populationDensity,
@@ -74,14 +94,20 @@ export function computeEnvironmentalStressPercent(
   const scarcityStress = env.foodScarcity;
   const densityStress = clamp01(Math.max(0, env.populationDensity - 0.55) / 0.85);
   const instabilityStress = clamp01((1 - env.environmentalStability) * 0.8);
+  const waterStress = clamp01(Math.max(0, 48 - env.waterAvailability) / 40);
+  const humidityStress = clamp01(
+    env.humidity < 25 ? (25 - env.humidity) / 25 : env.humidity > 92 ? (env.humidity - 92) / 15 : 0
+  );
 
   const combined =
-    tempStress * 0.24 +
-    toxStress * 0.24 +
-    scarcityStress * 0.24 +
-    densityStress * 0.14 +
-    instabilityStress * 0.09 +
-    gravStress * 0.05;
+    tempStress * 0.21 +
+    toxStress * 0.21 +
+    scarcityStress * 0.21 +
+    densityStress * 0.13 +
+    instabilityStress * 0.08 +
+    waterStress * 0.1 +
+    humidityStress * 0.03 +
+    gravStress * 0.03;
 
   return Math.round(clamp01(combined) * 100);
 }
@@ -134,11 +160,19 @@ export function evaluateOrganismFitness(
     efficiencyRaw = clamp01(0.45 * effNorm + 0.55 * paceMatch);
   }
 
-  // 2. Environmental Tolerance fit (context: temp deviation, toxicity, stability)
+  // 2. Environmental Tolerance fit (context: temp deviation, toxicity, stability, water & humidity)
   const tempHardship = clamp01(Math.abs(env.effectiveTemperature - 22) / 18);
   const toxHardship = clamp01(env.toxicity / 85);
   const instabilityHardship = clamp01((1 - env.environmentalStability) * 0.9);
-  const envHardship = clamp01(tempHardship * 0.45 + toxHardship * 0.4 + instabilityHardship * 0.25);
+  const waterHardship = clamp01(Math.max(0, 42 - env.waterAvailability) / 35);
+  const humidityHardship = clamp01(env.humidity < 24 ? (24 - env.humidity) / 24 : 0);
+  const envHardship = clamp01(
+    tempHardship * 0.38 +
+      toxHardship * 0.34 +
+      instabilityHardship * 0.2 +
+      waterHardship * 0.22 +
+      humidityHardship * 0.12
+  );
 
   let toleranceRaw: number;
   if (envHardship > 0.2) {
@@ -199,6 +233,8 @@ export function evaluateOrganismFitness(
   let contextSummary = 'Balanced selective regime';
   if (envHardship >= 0.45 && scarcity >= 0.5) {
     contextSummary = 'Harsh & scarce regime (favors tolerance + efficiency)';
+  } else if (waterHardship >= 0.35) {
+    contextSummary = 'Arid dehydration regime (favors tolerance + efficiency)';
   } else if (envHardship >= 0.4) {
     contextSummary = 'Thermal/toxic stress regime (favors high tolerance)';
   } else if (scarcity >= 0.5) {
@@ -260,6 +296,8 @@ export function evaluateProbabilisticSelectionHazard(
     let cause = 'Stochastic environmental hazard';
     if (Math.abs(env.effectiveTemperature - 22) > 9 && org.geneticProfile.environmentalTolerance < 0.6) {
       cause = `Thermal selection stress (${env.effectiveTemperature}°C)`;
+    } else if (env.waterAvailability < 32 && org.geneticProfile.environmentalTolerance < 0.65) {
+      cause = `Dehydration & arid selection stress (${env.waterAvailability}% water)`;
     } else if (env.toxicity > 25 && org.geneticProfile.environmentalTolerance < 0.65) {
       cause = `Toxicity selection stress (${env.toxicity}%)`;
     } else if (env.foodScarcity > 0.5 && energyRatio < 0.45) {

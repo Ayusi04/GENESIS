@@ -665,9 +665,30 @@ export const EcosystemView: React.FC<EcosystemViewProps> = ({
           ref={viewportRef}
           className="lg:col-span-3 bg-[#0e1526] border border-[#1e293b] rounded-2xl overflow-hidden relative shadow-2xl h-[680px]"
         >
-          <div className="absolute top-4 left-4 z-10 flex items-center gap-2 bg-[#090d16]/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-[#1e293b] text-xs font-mono text-slate-300 pointer-events-none">
-            <span className={`w-2 h-2 rounded-full ${config.isRunning ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-            Sector: {config.width}×{config.height} | FPS: {fps} | Pop: {stats.totalPopulation}/{config.maxPopulation} | Max Gen: #{stats.maxGeneration}
+          <div className="absolute top-4 left-4 z-10 flex flex-col gap-1.5 pointer-events-none">
+            <div className="flex items-center gap-2 bg-[#090d16]/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-[#1e293b] text-xs font-mono text-slate-300">
+              <span className={`w-2 h-2 rounded-full ${config.isRunning ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+              Sector: {config.width}×{config.height} | FPS: {fps} | Pop: {stats.totalPopulation}/{config.maxPopulation} | Max Gen: #{stats.maxGeneration}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 bg-[#090d16]/85 backdrop-blur-md px-3 py-1 rounded-xl border border-[#1e293b] text-[11px] font-mono text-slate-300">
+              <span className="text-amber-300">{stats.environment.temperature.toFixed(1)}°C</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-cyan-300">Water {stats.environment.waterAvailability.toFixed(0)}%</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-blue-300">Humidity {stats.environment.humidity.toFixed(0)}%</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-emerald-300">Food {stats.environment.foodAvailability.toFixed(0)}%</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-purple-300">Stab {stats.environment.environmentalStability.toFixed(0)}%</span>
+              {stats.environment.activeEvent && (
+                <>
+                  <span className="text-slate-600">•</span>
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300">
+                    {stats.environment.activeEvent.type}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
           {/* Live Birth & Mutation Notifications Overlay */}

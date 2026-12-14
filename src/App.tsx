@@ -7,6 +7,7 @@ import { EcosystemView } from './components/EcosystemView';
 import { OrganismsView } from './components/OrganismsView';
 import { ResearchLab } from './components/ResearchLab';
 import { AnalyticsView } from './components/AnalyticsView';
+import { EnvironmentView } from './components/EnvironmentView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
@@ -118,6 +119,14 @@ export default function App() {
             selectedOrganism={snapshot.selectedOrganism}
             onSelectOrganism={handleSelectOrganism}
             fps={snapshot.fps}
+          />
+        )}
+
+        {activeTab === 'environment' && (
+          <EnvironmentView
+            stats={snapshot.stats}
+            environmentalEvents={snapshot.environmentalEvents}
+            config={config}
           />
         )}
 

@@ -278,12 +278,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[#1e293b]">
+          <div className="pt-4 border-t border-[#1e293b] space-y-1.5">
             <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-              <span>Environment Temp:</span>
-              <span className="text-white">{config.temperature}°C</span>
+              <span>Live Temp / Water:</span>
+              <span className="text-white">
+                {stats.environment.temperature.toFixed(1)}°C / {stats.environment.waterAvailability.toFixed(0)}%
+              </span>
             </div>
-            <div className="flex items-center justify-between text-xs font-mono text-slate-400 mt-1">
+            <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+              <span>Humidity / Stability:</span>
+              <span className="text-cyan-300">
+                {stats.environment.humidity.toFixed(0)}% / {stats.environment.environmentalStability.toFixed(0)}%
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs font-mono text-slate-400">
               <span>Toxicity Level:</span>
               <span className="text-white">{config.toxicity}%</span>
             </div>
@@ -310,6 +318,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   log.type === 'birth' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
                   log.type === 'selection' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
                   log.type === 'evolution' ? 'bg-purple-500/10 text-purple-400 border border-purple-500/30' :
+                  log.type === 'environment' ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30' :
                   log.type === 'warning' ? 'bg-red-500/10 text-red-400 border border-red-500/30' :
                   'bg-blue-500/10 text-blue-400 border border-blue-500/30'
                 }`}>

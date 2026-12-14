@@ -120,6 +120,48 @@ export const ResearchLab: React.FC<ResearchLabProps> = ({
 
             <div className="space-y-2">
               <div className="flex justify-between text-slate-300">
+                <span>Base Water Availability:</span>
+                <span className="text-cyan-400 font-bold">{config.baseWaterAvailability}%</span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="100"
+                step="5"
+                value={config.baseWaterAvailability}
+                onChange={(e) => setConfig(c => ({ ...c, baseWaterAvailability: Number(e.target.value) }))}
+                className="w-full accent-cyan-500 bg-slate-800 rounded-lg h-2"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500">
+                <span>Arid (10%)</span>
+                <span>Temperate (75%)</span>
+                <span>Aquatic (100%)</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-slate-300">
+                <span>Base Atmospheric Humidity:</span>
+                <span className="text-blue-400 font-bold">{config.baseHumidity}%</span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="95"
+                step="5"
+                value={config.baseHumidity}
+                onChange={(e) => setConfig(c => ({ ...c, baseHumidity: Number(e.target.value) }))}
+                className="w-full accent-blue-500 bg-slate-800 rounded-lg h-2"
+              />
+              <div className="flex justify-between text-[10px] text-slate-500">
+                <span>Dry (10%)</span>
+                <span>Balanced (58%)</span>
+                <span>Humid (95%)</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex justify-between text-slate-300">
                 <span>Environmental Stability:</span>
                 <span className="text-blue-400 font-bold">{Math.round(config.environmentalStability * 100)}%</span>
               </div>

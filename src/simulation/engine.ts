@@ -46,8 +46,16 @@ import {
   evaluateProbabilisticSelectionHazard,
   resetSelectionCounter,
 } from './selection';
+import {
+  createInitialDynamicEnvironment,
+  EnvironmentDriverState,
+  resetEnvironmentCounter,
+  stepDynamicEnvironment,
+} from './environment';
 import type {
   EnvironmentContextSnapshot,
+  EnvironmentalEvent,
+  EnvironmentHistoryPoint,
   GenerationSelectionStats,
   SelectionEvent,
 } from '../types/simulation';
@@ -91,6 +99,8 @@ export function createDefaultConfig(): SimulationConfig {
     randomSeed: '',
     temperature: 22,
     temperatureVariation: 2,
+    baseWaterAvailability: 75,
+    baseHumidity: 58,
     environmentalStability: 0.85,
     populationDensityLimit: 1.0,
     selectionIntensity: 1.0,
@@ -344,6 +354,9 @@ export interface SimulationRuntimeState {
   birthHistory: BirthRecord[];
   mutationHistory: MutationEvent[];
   selectionHistory: SelectionEvent[];
+  environmentalEvents: EnvironmentalEvent[];
+  environmentHistory: EnvironmentHistoryPoint[];
+  environmentDriver: EnvironmentDriverState;
   lineageMap: Map<string, LineageNode>;
   generationTrackers: Map<number, GenerationTracker>;
   currentEnvironment: EnvironmentContextSnapshot;
@@ -457,7 +470,9 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   resetGeneticCounter();
   resetMutationCounter();
   resetSelectionCounter();
+  resetEnvironmentCounter();
   const rng = createSeededRng(config.randomSeed);
+  const environmentDriver = createInitialDynamicEnvironment(config);
 
   const obstacles = createDefaultObstacles(config.width, config.height);
   const organisms: Organism[] = [];
@@ -528,7 +543,8 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     organisms.length,
     resources.length,
     0,
-    rng
+    rng,
+    environmentDriver.current
   );
   const envStress = computeEnvironmentalStressPercent(currentEnvironment, config);
 
@@ -559,6 +575,18 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
 
   const generationSelection = buildGenerationSelectionStats(generationTrackers, organisms);
 
+  const environmentHistory: EnvironmentHistoryPoint[] = [
+    {
+      timeStep: 0,
+      temperature: environmentDriver.current.temperature,
+      waterAvailability: environmentDriver.current.waterAvailability,
+      foodAvailability: environmentDriver.current.foodAvailability,
+      humidity: environmentDriver.current.humidity,
+      environmentalStability: environmentDriver.current.environmentalStability,
+      eventType: null,
+    },
+  ];
+
   const stats: SimulationStats = {
     timeStep: 0,
     totalPopulation: organisms.length,
@@ -584,6 +612,8 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     overallSurvivalRate: 100,
     reproductiveSuccessRate: 0,
     generationSelection,
+    environment: { ...environmentDriver.current, activeEvent: null },
+    environmentHistory,
     speciesBreakdown: initialBreakdown,
     averageEnergy: avgEnergy,
     averageAge: 0,
@@ -629,6 +659,9 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     birthHistory: [],
     mutationHistory: [],
     selectionHistory: [],
+    environmentalEvents: [],
+    environmentHistory,
+    environmentDriver,
     lineageMap,
     generationTrackers,
     currentEnvironment,
@@ -853,20 +886,59 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(newTimeStep * 0.015))
     : 1.0;
 
-  // 0. Evaluate live environmental context (fluctuating temperature, food scarcity, density, stability)
-  const env = computeEnvironmentContext(config, organisms.length, resources.length, newTimeStep, rng);
+  // 0. Step independent Dynamic Environment system (gradual cycles, drift, occasional events)
+  const envStep = stepDynamicEnvironment(
+    state.environmentDriver,
+    config,
+    newTimeStep,
+    organisms.length,
+    rng
+  );
+  if (envStep.startedEvent) {
+    state.environmentalEvents.unshift({ ...envStep.startedEvent });
+    if (state.environmentalEvents.length > 60) {
+      state.environmentalEvents.length = 60;
+    }
+    addLog(
+      logs,
+      newTimeStep,
+      'environment',
+      `Environmental event: ${envStep.startedEvent.severity} ${envStep.startedEvent.type} — ${envStep.startedEvent.description}`,
+      rng
+    );
+  }
+  if (envStep.endedEventType) {
+    addLog(
+      logs,
+      newTimeStep,
+      'environment',
+      `${envStep.endedEventType} conditions have subsided toward baseline equilibrium.`,
+      rng
+    );
+  }
+
+  const dynEnv = state.environmentDriver.current;
+  const env = computeEnvironmentContext(
+    config,
+    organisms.length,
+    resources.length,
+    newTimeStep,
+    rng,
+    dynEnv
+  );
   state.currentEnvironment = env;
   const envStressPercent = computeEnvironmentalStressPercent(env, config);
 
-  // 1. Periodic resource spawning respecting foodAvailability & resourceDistribution
+  // 1. Periodic resource spawning respecting dynamic foodAvailability & resourceDistribution
   const distRateFactor =
     config.resourceDistribution === 'sparse'
       ? 0.8
       : config.resourceDistribution === 'uniform'
       ? 1.05
       : 1.0;
+  const liveFoodMultiplier = Math.max(0.2, dynEnv.foodAvailability / 100);
   const spawnPerTick =
-    (config.resourceSpawnRate / 100) * 0.35 * dayFactor * config.foodAvailability * distRateFactor;
+    (config.resourceSpawnRate / 100) * 0.35 * dayFactor * liveFoodMultiplier * distRateFactor;
   state.resourceSpawnAccumulator += spawnPerTick;
 
   while (state.resourceSpawnAccumulator >= 1) {
@@ -903,7 +975,10 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
   const tempStress = Math.abs(env.effectiveTemperature - 22) * 0.0042;
   const toxStress = env.toxicity * 0.002;
   const gravStress = Math.abs(config.gravity - 1.0) * 0.0055;
+  const waterStress = env.waterAvailability < 45 ? (45 - env.waterAvailability) * 0.0014 : 0;
+  const humidityStress = env.humidity < 28 ? (28 - env.humidity) * 0.001 : 0;
   const densityCostFactor = 1 + Math.max(0, env.populationDensity - 0.65) * 0.35;
+  const stormVisibilityFactor = dynEnv.activeEvent?.type === 'Dust Storm' ? 0.86 : 1.0;
 
   const deadReasons = new Map<number, string>();
 
@@ -933,7 +1008,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       orgGrid,
       resGrid,
       config,
-      dayFactor,
+      dayFactor * stormVisibilityFactor,
       scratchOrgs,
       scratchRes
     );
@@ -974,7 +1049,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     const toleranceMitigation = 1.15 - org.geneticProfile.environmentalTolerance * 0.65;
     const instabilityFactor = 1 + (1 - env.environmentalStability) * 0.4;
     const envDrain =
-      (tempStress + toxStress + gravStress) *
+      (tempStress + toxStress + gravStress + waterStress + humidityStress) *
       toleranceMitigation *
       instabilityFactor *
       (org.state === 'RESTING' ? 0.65 : 1.0);
@@ -986,6 +1061,8 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
       org.health = Math.max(0, org.health - (env.toxicity - 70) * 0.015 * (1 + env.selectionIntensity * 0.3));
     } else if (Math.abs(env.effectiveTemperature - 22) > 16 && org.geneticProfile.environmentalTolerance < 0.6) {
       org.health = Math.max(0, org.health - 0.14 * (1 + env.selectionIntensity * 0.35));
+    } else if (env.waterAvailability < 22 && org.geneticProfile.environmentalTolerance < 0.65) {
+      org.health = Math.max(0, org.health - (22 - env.waterAvailability) * 0.012);
     } else if (org.health < 100) {
       org.health = Math.min(100, org.health + (org.state === 'RESTING' ? 0.35 : 0.18));
     }
@@ -1226,12 +1303,14 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     if (totalPopulation < 6) healthScore -= 45;
     if (env.toxicity > 30) healthScore -= (env.toxicity - 30) * 0.7;
     if (Math.abs(env.effectiveTemperature - 22) > 10) healthScore -= (Math.abs(env.effectiveTemperature - 22) - 10) * 1.5;
+    if (env.waterAvailability < 30) healthScore -= (30 - env.waterAvailability) * 0.6;
     if (avgEnergy < 45) healthScore -= (45 - avgEnergy) * 0.6;
     if (resources.length < 15) healthScore -= 15;
     healthScore = Math.max(5, Math.min(100, Math.round(healthScore)));
   }
 
   const history = state.stats.history;
+  const environmentHistory = state.environmentHistory;
   if (newTimeStep % 15 === 0) {
     history.push({
       timeStep: newTimeStep,
@@ -1251,6 +1330,19 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     });
     if (history.length > 60) {
       history.shift();
+    }
+
+    environmentHistory.push({
+      timeStep: newTimeStep,
+      temperature: dynEnv.temperature,
+      waterAvailability: dynEnv.waterAvailability,
+      foodAvailability: dynEnv.foodAvailability,
+      humidity: dynEnv.humidity,
+      environmentalStability: dynEnv.environmentalStability,
+      eventType: dynEnv.activeEvent ? dynEnv.activeEvent.type : null,
+    });
+    if (environmentHistory.length > 80) {
+      environmentHistory.shift();
     }
   }
 
@@ -1279,6 +1371,11 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     overallSurvivalRate,
     reproductiveSuccessRate,
     generationSelection,
+    environment: {
+      ...dynEnv,
+      activeEvent: dynEnv.activeEvent ? { ...dynEnv.activeEvent } : null,
+    },
+    environmentHistory,
     speciesBreakdown,
     averageEnergy: avgEnergy,
     averageAge: avgAge,

@@ -65,13 +65,70 @@ export interface FitnessBreakdown {
   contextSummary: string;
 }
 
+export type TrendDirection = 'rising' | 'falling' | 'stable';
+
+export type EnvironmentalEventType =
+  | 'Drought'
+  | 'Rainfall Surge'
+  | 'Heatwave'
+  | 'Cold Snap'
+  | 'Nutrient Bloom'
+  | 'Dust Storm';
+
+export interface EnvironmentalEvent {
+  id: string;
+  type: EnvironmentalEventType;
+  severity: 'Mild' | 'Moderate' | 'Severe';
+  description: string;
+  startTick: number;
+  durationTicks: number;
+  remainingTicks: number;
+  tempOffset: number;
+  waterOffset: number;
+  humidityOffset: number;
+  foodMultiplierOffset: number;
+  stabilityOffset: number;
+  timestamp: string;
+}
+
+export interface DynamicEnvironmentState {
+  temperature: number;             // °C
+  waterAvailability: number;       // 0 to 100%
+  foodAvailability: number;        // 0 to 200% (100% = 1.0x baseline)
+  humidity: number;                // 0 to 100%
+  environmentalStability: number;  // 0 to 100%
+  temperatureDelta: number;
+  waterDelta: number;
+  foodDelta: number;
+  humidityDelta: number;
+  stabilityDelta: number;
+  temperatureTrend: TrendDirection;
+  waterTrend: TrendDirection;
+  foodTrend: TrendDirection;
+  humidityTrend: TrendDirection;
+  stabilityTrend: TrendDirection;
+  activeEvent: EnvironmentalEvent | null;
+}
+
+export interface EnvironmentHistoryPoint {
+  timeStep: number;
+  temperature: number;
+  waterAvailability: number;
+  foodAvailability: number;
+  humidity: number;
+  environmentalStability: number;
+  eventType: EnvironmentalEventType | null;
+}
+
 export interface EnvironmentContextSnapshot {
   effectiveTemperature: number;
   toxicity: number;
-  foodScarcity: number;        // 0 to 1
+  waterAvailability: number;      // 0 to 100
+  humidity: number;               // 0 to 100
+  foodScarcity: number;           // 0 to 1
   environmentalStability: number; // 0.1 to 1.0
-  populationDensity: number;   // 0 to 1+
-  selectionIntensity: number;  // 0 to 2.0
+  populationDensity: number;      // 0 to 1+
+  selectionIntensity: number;     // 0 to 2.0
   resourceDistribution: ResourceDistributionMode;
 }
 
@@ -245,6 +302,8 @@ export interface SimulationConfig {
   randomSeed: string;              // optional seed for reproducible experiments
   temperature: number;             // 10 to 45 C
   temperatureVariation: number;    // 0 to 15 C oscillation amplitude
+  baseWaterAvailability: number;   // 10 to 100 %
+  baseHumidity: number;            // 10 to 95 %
   environmentalStability: number;  // 0.1 to 1.0 (1.0 = highly stable)
   populationDensityLimit: number;  // 0.3 to 2.0 crowding sensitivity multiplier
   selectionIntensity: number;      // 0.0 to 2.0 natural selection pressure intensity
@@ -281,6 +340,9 @@ export interface SimulationStats {
   overallSurvivalRate: number;     // 0 to 100%
   reproductiveSuccessRate: number; // % of created/mature organisms that reproduced
   generationSelection: GenerationSelectionStats[];
+  // Phase 7.1 Dynamic Environment Telemetry
+  environment: DynamicEnvironmentState;
+  environmentHistory: EnvironmentHistoryPoint[];
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;
@@ -309,8 +371,8 @@ export interface SimulationLog {
   id: string;
   timestamp: string;
   timeStep: number;
-  type: 'birth' | 'death' | 'evolution' | 'selection' | 'milestone' | 'warning';
+  type: 'birth' | 'death' | 'evolution' | 'selection' | 'environment' | 'milestone' | 'warning';
   message: string;
 }
 
-export type ActiveTab = 'dashboard' | 'ecosystem' | 'organisms' | 'lab' | 'analytics';
+export type ActiveTab = 'dashboard' | 'ecosystem' | 'environment' | 'organisms' | 'lab' | 'analytics';
