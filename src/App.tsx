@@ -8,6 +8,7 @@ import { OrganismsView } from './components/OrganismsView';
 import { ResearchLab } from './components/ResearchLab';
 import { AnalyticsView } from './components/AnalyticsView';
 import { EnvironmentView } from './components/EnvironmentView';
+import { EvolutionView } from './components/EvolutionView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
@@ -158,6 +159,15 @@ export default function App() {
             birthHistory={snapshot.birthHistory}
             mutationHistory={snapshot.mutationHistory}
             selectionHistory={snapshot.selectionHistory}
+            organisms={snapshot.organisms}
+          />
+        )}
+
+        {activeTab === 'evolution' && (
+          <EvolutionView
+            stats={snapshot.stats}
+            birthHistory={snapshot.birthHistory}
+            mutationHistory={snapshot.mutationHistory}
             organisms={snapshot.organisms}
           />
         )}

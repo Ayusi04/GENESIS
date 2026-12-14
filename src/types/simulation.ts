@@ -439,6 +439,8 @@ export interface SimulationStats {
   resilience: ResilienceMonitoringMetrics;
   resilienceHistory: ResilienceHistoryPoint[];
   extinctionHistory: ExtinctionRecord[];
+  // Phase 8.1 Evolutionary Intelligence Analytics
+  evolution: EvolutionaryIntelligenceData;
   speciesBreakdown: Record<SpeciesType, number>;
   averageEnergy: number;
   averageAge: number;
@@ -572,6 +574,114 @@ export interface ResilienceHistoryPoint {
   populationCV: number;
 }
 
+export type EvolutionaryMilestoneCategory =
+  | 'generation'
+  | 'mutation'
+  | 'trait-shift'
+  | 'diversity'
+  | 'extinction';
+
+export interface EvolutionaryMilestone {
+  id: string;
+  tick: number;
+  generation: number;
+  category: EvolutionaryMilestoneCategory;
+  species: SpeciesType | 'Biosphere';
+  title: string;
+  description: string;
+  metricBadge: string;
+  evidenceType: 'Observed Event' | 'Observed Correlation';
+}
+
+export interface GenerationEvolutionSnapshot {
+  generation: number;
+  firstObservedTick: number;
+  totalEntered: number;
+  livingCount: number;
+  birthsInGen: number;
+  mutationEventsCount: number;
+  significantMutationCount: number;
+  mutationRatePerBirth: number;
+  meanTraits: GeneticProfile;
+  stdTraits: GeneticProfile;
+  geneticDiversity: number;
+  averageFitness: number;
+  averageCompatibility: number;
+}
+
+export type TraitSelectionPattern =
+  | 'Directional (+)'
+  | 'Directional (-)'
+  | 'Stabilizing'
+  | 'Diversifying'
+  | 'Drift / Stable';
+
+export interface TraitEvolutionStats {
+  trait: GeneticTraitKey;
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  baselineMean: number;
+  currentMean: number;
+  baselineStd: number;
+  currentStd: number;
+  variabilityChangePct: number;
+  meanShiftPercentOfSpan: number;
+  lowBandShare: number;
+  midBandShare: number;
+  highBandShare: number;
+  baselineHighBandShare: number;
+  highBandShiftPct: number;
+  selectionPattern: TraitSelectionPattern;
+  timeCorrelationR: number | null;
+}
+
+export interface SpeciesEvolutionComparison {
+  species: SpeciesType;
+  livingCount: number;
+  totalCreated: number;
+  birthsCount: number;
+  deathsCount: number;
+  reproducersCount: number;
+  reproductiveSuccessRate: number;
+  maxGeneration: number;
+  avgGeneration: number;
+  averageFitness: number;
+  averageCompatibility: number;
+  averageGeneticAdaptation: number;
+  mutationCount: number;
+  significantMutationCount: number;
+  baselineTraits: GeneticProfile;
+  currentTraits: GeneticProfile;
+  traitDeltasPercentOfSpan: Record<GeneticTraitKey, number>;
+}
+
+export interface EvolutionaryTrendInsight {
+  id: string;
+  type:
+    | 'directional-shift'
+    | 'variability-change'
+    | 'diversity-shift'
+    | 'outlier-mutation'
+    | 'species-divergence';
+  title: string;
+  summary: string;
+  correlationR: number | null;
+  evidenceCaveat: string;
+}
+
+export interface EvolutionaryIntelligenceData {
+  timeline: EvolutionaryMilestone[];
+  generations: GenerationEvolutionSnapshot[];
+  traitAnalytics: TraitEvolutionStats[];
+  speciesComparison: SpeciesEvolutionComparison[];
+  trends: EvolutionaryTrendInsight[];
+  significantMutationCount: number;
+  totalObservedGenerations: number;
+  meanMutationRatePerBirth: number;
+}
+
 export interface SimulationLog {
   id: string;
   timestamp: string;
@@ -580,4 +690,11 @@ export interface SimulationLog {
   message: string;
 }
 
-export type ActiveTab = 'dashboard' | 'ecosystem' | 'environment' | 'organisms' | 'lab' | 'analytics';
+export type ActiveTab =
+  | 'dashboard'
+  | 'ecosystem'
+  | 'environment'
+  | 'organisms'
+  | 'lab'
+  | 'analytics'
+  | 'evolution';

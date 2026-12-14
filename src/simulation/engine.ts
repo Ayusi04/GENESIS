@@ -68,6 +68,15 @@ import {
   ResilienceMonitorState,
   stepResilienceMonitor,
 } from './resilience';
+import {
+  cloneEvolutionData,
+  createInitialEvolutionTracker,
+  EvolutionTrackerState,
+  recordEvolutionBirth,
+  recordEvolutionDeath,
+  resetEvolutionCounter,
+  stepEvolutionAnalytics,
+} from './evolution';
 import type {
   AdaptationHistoryPoint,
   EnvironmentContextSnapshot,
@@ -397,6 +406,7 @@ export interface SimulationRuntimeState {
   resilienceHistory: ResilienceHistoryPoint[];
   environmentDriver: EnvironmentDriverState;
   resilienceMonitor: ResilienceMonitorState;
+  evolutionTracker: EvolutionTrackerState;
   lineageMap: Map<string, LineageNode>;
   generationTrackers: Map<number, GenerationTracker>;
   currentEnvironment: EnvironmentContextSnapshot;
@@ -525,6 +535,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   resetSelectionCounter();
   resetEnvironmentCounter();
   resetResilienceCounter();
+  resetEvolutionCounter();
   const rng = createSeededRng(config.randomSeed);
   const environmentDriver = createInitialDynamicEnvironment(config);
 
@@ -658,6 +669,15 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
   const resilienceHistory: ResilienceHistoryPoint[] = [
     createResilienceHistoryPoint(0, initRes),
   ];
+  const evolutionTracker = createInitialEvolutionTracker(organisms, baselineGeneticTraits);
+  const initialEvolution = stepEvolutionAnalytics(evolutionTracker, {
+    tick: 0,
+    organisms,
+    generationSelection,
+    speciesBreakdown: initialBreakdown,
+    geneticDiversityIndex: diversity,
+    newExtinctions: [],
+  });
   const initialHealthScore =
     organisms.length === 0
       ? 0
@@ -707,6 +727,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     resilience: cloneResilienceMetrics(initRes),
     resilienceHistory,
     extinctionHistory: [],
+    evolution: cloneEvolutionData(initialEvolution),
     speciesBreakdown: initialBreakdown,
     averageEnergy: avgEnergy,
     averageAge: 0,
@@ -758,6 +779,7 @@ export function initializeSimulation(config: SimulationConfig): SimulationRuntim
     resilienceHistory,
     environmentDriver,
     resilienceMonitor,
+    evolutionTracker,
     lineageMap,
     generationTrackers,
     currentEnvironment,
@@ -921,6 +943,15 @@ export function reproduceParents(
       state.mutationHistory.length = 150;
     }
   }
+
+  recordEvolutionBirth(
+    state.evolutionTracker,
+    child,
+    parentA,
+    parentB,
+    mutationOutcome.events,
+    currentTick
+  );
 
   const record: BirthRecord = {
     id: generateUniqueId('birth', rng),
@@ -1289,6 +1320,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
 
         const genTracker = getOrCreateGenTracker(state.generationTrackers, dead.generation);
         genTracker.deceasedCount += 1;
+        recordEvolutionDeath(state.evolutionTracker, dead);
 
         const node = state.lineageMap.get(dead.id);
         if (node) node.alive = false;
@@ -1566,6 +1598,16 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     );
   }
 
+  // 10. Phase 8.1: Evolutionary Intelligence Analytics (from actual simulation cohorts & milestones)
+  const evolutionData = stepEvolutionAnalytics(state.evolutionTracker, {
+    tick: newTimeStep,
+    organisms,
+    generationSelection,
+    speciesBreakdown,
+    geneticDiversityIndex,
+    newExtinctions,
+  });
+
   // Composite ecosystem health derived mathematically from stability, biodiversity, compatibility & resilience
   const healthScore =
     totalPopulation === 0
@@ -1661,6 +1703,7 @@ export function stepSimulation(state: SimulationRuntimeState, config: Simulation
     resilience: cloneResilienceMetrics(resMetrics),
     resilienceHistory,
     extinctionHistory: state.resilienceMonitor.extinctionHistory.map(e => ({ ...e })),
+    evolution: cloneEvolutionData(evolutionData),
     speciesBreakdown,
     averageEnergy: avgEnergy,
     averageAge: avgAge,

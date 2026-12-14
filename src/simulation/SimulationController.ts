@@ -29,6 +29,12 @@ import {
   queueManualEnvironmentalEvent,
 } from './environment';
 import { cloneResilienceMetrics } from './resilience';
+import {
+  cloneEvolutionData,
+  recordManualSpeciesEntry,
+  stepEvolutionAnalytics,
+} from './evolution';
+import { computeGeneticDiversityIndex } from './mutation';
 
 export interface SimulationUISnapshot {
   stats: SimulationStats;
@@ -353,6 +359,7 @@ export class SimulationController {
       alive: true,
     });
     this.runtime.stats.totalCreated += 1;
+    recordManualSpeciesEntry(this.runtime.evolutionTracker, newOrg, this.runtime.stats.timeStep);
     this.recomputeStatsSnapshot();
     this.runtime.logs.unshift({
       id: `log_spawn_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -452,6 +459,7 @@ export class SimulationController {
         resilience: cloneResilienceMetrics(this.runtime.stats.resilience),
         resilienceHistory: this.runtime.stats.resilienceHistory.map(p => ({ ...p })),
         extinctionHistory: this.runtime.stats.extinctionHistory.map(e => ({ ...e })),
+        evolution: cloneEvolutionData(this.runtime.stats.evolution),
         history: [...this.runtime.stats.history],
       },
       logs: [...this.runtime.logs],
@@ -546,5 +554,17 @@ export class SimulationController {
     this.runtime.stats.averagePlasticAcclimation = adapt.averagePlasticAcclimation;
     this.runtime.stats.compatibilityDistribution = adapt.compatibilityDistribution;
     this.runtime.stats.totalResources = this.runtime.resources.length;
+    const diversityNow = computeGeneticDiversityIndex(organisms);
+    this.runtime.stats.geneticDiversityIndex = diversityNow;
+    this.runtime.stats.evolution = cloneEvolutionData(
+      stepEvolutionAnalytics(this.runtime.evolutionTracker, {
+        tick: this.runtime.stats.timeStep,
+        organisms,
+        generationSelection: this.runtime.stats.generationSelection,
+        speciesBreakdown: breakdown,
+        geneticDiversityIndex: diversityNow,
+        newExtinctions: [],
+      })
+    );
   }
 }

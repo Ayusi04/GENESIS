@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActiveTab, SimulationConfig } from '../types/simulation';
-import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, Globe, CloudRain } from 'lucide-react';
+import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, Globe, CloudRain, Dna } from 'lucide-react';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -118,6 +118,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <BarChart3 className="w-3.5 h-3.5" />
             Analytics
+          </button>
+
+          <button
+            onClick={() => setActiveTab('evolution')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              activeTab === 'evolution'
+                ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <Dna className="w-3.5 h-3.5" />
+            Evolution
           </button>
         </nav>
 
