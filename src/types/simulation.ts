@@ -682,6 +682,143 @@ export interface EvolutionaryIntelligenceData {
   meanMutationRatePerBirth: number;
 }
 
+export type ExperimentStatus = 'idle' | 'running' | 'paused' | 'completed';
+
+export interface ExperimentParameterDiff {
+  key: keyof SimulationConfig;
+  label: string;
+  controlValue: string;
+  experimentalValue: string;
+}
+
+export interface ExperimentTimePoint {
+  tick: number;
+  population: number;
+  resources: number;
+  biodiversityIndex: number;
+  shannonIndex: number;
+  speciesRichness: number;
+  stabilityIndex: number;
+  geneticDiversity: number;
+  averageFitness: number;
+  averageCompatibility: number;
+  totalBirths: number;
+  totalMutations: number;
+  mutationFrequency: number;
+  maxGeneration: number;
+  species: Record<SpeciesType, number>;
+}
+
+export interface ExperimentSpeciesOutcome {
+  species: SpeciesType;
+  initialCount: number;
+  finalCount: number;
+  survivalRatePct: number;
+  totalCreated: number;
+  birthsCount: number;
+  reproductiveSuccessRate: number;
+  averageFitness: number;
+  averageCompatibility: number;
+  extinct: boolean;
+}
+
+export interface ExperimentTraitComparison {
+  trait: GeneticTraitKey;
+  label: string;
+  unit: string;
+  controlMean: number;
+  controlStd: number;
+  experimentalMean: number;
+  experimentalStd: number;
+  meanDifference: number;
+  differencePercentOfSpan: number;
+  controlLowShare: number;
+  controlMidShare: number;
+  controlHighShare: number;
+  experimentalLowShare: number;
+  experimentalMidShare: number;
+  experimentalHighShare: number;
+}
+
+export interface ExperimentGroupSummary {
+  groupLabel: 'Control' | 'Experimental';
+  tick: number;
+  initialPopulation: number;
+  finalPopulation: number;
+  peakPopulation: number;
+  meanPopulation: number;
+  netGrowthPct: number;
+  totalBirths: number;
+  totalLost: number;
+  maxGeneration: number;
+  totalMutations: number;
+  significantMutations: number;
+  mutationFrequency: number;
+  averageMutationMagnitude: number;
+  mutationsByTrait: Record<GeneticTraitKey, number>;
+  speciesRichness: number;
+  biodiversityIndex: number;
+  shannonIndex: number;
+  geneticDiversityIndex: number;
+  ecosystemStabilityIndex: number;
+  meanStabilityIndex: number;
+  populationCV: number;
+  ecosystemResilienceIndex: number;
+  ecosystemHealth: number;
+  averageFitness: number;
+  averageCompatibility: number;
+  extinctionCount: number;
+  speciesOutcomes: ExperimentSpeciesOutcome[];
+  timeSeries: ExperimentTimePoint[];
+}
+
+export interface ExperimentDifferenceFinding {
+  id: string;
+  metric: string;
+  controlValue: string;
+  experimentalValue: string;
+  deltaLabel: string;
+  direction: 'higher' | 'lower' | 'equal';
+  interpretation: string;
+}
+
+export interface ExperimentComparisonOutcome {
+  currentTick: number;
+  durationTicks: number;
+  control: ExperimentGroupSummary;
+  experimental: ExperimentGroupSummary;
+  traitComparisons: ExperimentTraitComparison[];
+  observedDifferences: ExperimentDifferenceFinding[];
+  methodologyNote: string;
+}
+
+export interface ExperimentSetupInput {
+  name: string;
+  description: string;
+  durationTicks: number;
+  randomSeed: string;
+  sharedSeed: boolean;
+  experimentalSeedOverride?: string;
+  controlConfig: SimulationConfig;
+  experimentalConfig: SimulationConfig;
+}
+
+export interface ExperimentRecord {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  completedAt: string | null;
+  status: ExperimentStatus;
+  durationTicks: number;
+  randomSeed: string;
+  experimentalSeed: string;
+  controlConfig: SimulationConfig;
+  experimentalConfig: SimulationConfig;
+  parameterDiffs: ExperimentParameterDiff[];
+  outcome: ExperimentComparisonOutcome;
+}
+
 export interface SimulationLog {
   id: string;
   timestamp: string;
@@ -697,4 +834,5 @@ export type ActiveTab =
   | 'organisms'
   | 'lab'
   | 'analytics'
-  | 'evolution';
+  | 'evolution'
+  | 'experiments';

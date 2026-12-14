@@ -9,6 +9,7 @@ import { ResearchLab } from './components/ResearchLab';
 import { AnalyticsView } from './components/AnalyticsView';
 import { EnvironmentView } from './components/EnvironmentView';
 import { EvolutionView } from './components/EvolutionView';
+import { ExperimentsView } from './components/ExperimentsView';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
@@ -170,6 +171,10 @@ export default function App() {
             mutationHistory={snapshot.mutationHistory}
             organisms={snapshot.organisms}
           />
+        )}
+
+        {activeTab === 'experiments' && (
+          <ExperimentsView baseConfig={config} />
         )}
       </main>
     </div>

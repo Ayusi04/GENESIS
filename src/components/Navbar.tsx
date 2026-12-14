@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActiveTab, SimulationConfig } from '../types/simulation';
-import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, Globe, CloudRain, Dna } from 'lucide-react';
+import { Activity, Cpu, Layers, Settings, BarChart3, Play, Pause, RotateCcw, Globe, CloudRain, Dna, FlaskConical } from 'lucide-react';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -130,6 +130,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Dna className="w-3.5 h-3.5" />
             Evolution
+          </button>
+
+          <button
+            onClick={() => setActiveTab('experiments')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              activeTab === 'experiments'
+                ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            Experiments
           </button>
         </nav>
 
